@@ -2,6 +2,9 @@
 
 > **Confidential, Local-First, Zero-Knowledge Cryptocurrency Portfolio Manager**
 
+- 🌐 **Live Application**: [https://vaultfolio-beta.vercel.app](https://vaultfolio-beta.vercel.app)
+- 🐙 **GitHub Repository**: [https://github.com/AkakiSanadze/Vaultfolio](https://github.com/AkakiSanadze/Vaultfolio)
+
 Vaultfolio is a high-security, 100% client-side crypto portfolio manager built with modern web standards. It requires no central backend or user accounts. All financial data, transactions, notes, and wallet accounts are encrypted directly in the browser's RAM using **Web Crypto API (PBKDF2 SHA-256 with 600,000 iterations & AES-GCM-256 with fresh IVs and Authenticated Additional Data)** before being persisted in IndexedDB.
 
 ---
