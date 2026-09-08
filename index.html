@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com ws://localhost:* http://localhost:*; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';" />
+  <meta name="description" content="Vaultfolio - Confidential Local-First Crypto Tracker with Zero-Knowledge Client-Side Encryption" />
+  <meta name="theme-color" content="#080b0f" />
+  <title>Vaultfolio — Confidential Crypto Tracker</title>
+  <link rel="stylesheet" href="/src/styles/main.css" />
+  <link rel="stylesheet" href="/src/styles/components.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Modal: Add / Edit Transaction -->
+  <dialog id="dialog-add-tx" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Record Transaction</h2>
+        <button type="button" class="btn btn-icon btn-sm" onclick="this.closest('dialog').close()">✕</button>
+      </div>
+      <form id="form-add-tx">
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="tx-type">Transaction Type</label>
+              <select id="tx-type" class="select-modern" required>
+                <option value="buy">Buy (Purchase)</option>
+                <option value="sell">Sell (Liquidate)</option>
+                <option value="transfer">Transfer between Accounts</option>
+                <option value="initial_balance">Initial Balance / Deposit</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tx-asset">Asset</label>
+              <select id="tx-asset" class="select-modern" required></select>
+              <input type="text" id="tx-custom-asset" class="input-text" placeholder="e.g. monero or chainlink" style="display: none; margin-top: 6px;" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="tx-account">Source / Holding Account</label>
+              <select id="tx-account" class="select-modern" required></select>
+            </div>
+            <div class="form-group" id="group-to-account" style="display: none;">
+              <label class="form-label" for="tx-to-account">Destination Account</label>
+              <select id="tx-to-account" class="select-modern"></select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="tx-quantity">Quantity (Crypto Amount)</label>
+              <input type="number" step="any" min="0.00000001" id="tx-quantity" class="input-text tabular-nums" placeholder="0.5" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tx-price">Unit Price (in Fiat)</label>
+              <input type="number" step="any" min="0" id="tx-price" class="input-text tabular-nums" placeholder="60000.00" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="tx-fee">Network / Exchange Fee</label>
+              <input type="number" step="any" min="0" id="tx-fee" class="input-text tabular-nums" placeholder="0.00" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tx-date">Date & Time</label>
+              <input type="datetime-local" id="tx-date" class="input-text" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="tx-notes">Private Notes (Encrypted)</label>
+            <input type="text" id="tx-notes" class="input-text" placeholder="e.g. DCA on Kraken, Cold storage withdrawal" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Transaction</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Modal: Accounts Manager -->
+  <dialog id="dialog-accounts" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Manage Storage Accounts</h2>
+        <button type="button" class="btn btn-icon btn-sm" onclick="this.closest('dialog').close()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="accounts-list-container" style="display: flex; flex-direction: column; gap: 8px;"></div>
+
+        <form id="form-add-account" style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <h3 style="font-size: 0.85rem; font-weight: 600; color: #ffffff;">+ Add New Account</h3>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="acc-name">Account Name</label>
+              <input type="text" id="acc-name" class="input-text" placeholder="e.g. Ledger Nano X, Kraken" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="acc-type">Account Type</label>
+              <select id="acc-type" class="select-modern" required>
+                <option value="cold_storage">Cold Storage / Paper</option>
+                <option value="hardware">Hardware Wallet</option>
+                <option value="exchange">Exchange</option>
+                <option value="hot_wallet">Hot Wallet / Software</option>
+                <option value="cash">Cash / Bank</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="acc-notes">Notes</label>
+            <input type="text" id="acc-notes" class="input-text" placeholder="e.g. Safe deposit box, 2FA enabled" />
+          </div>
+          <button type="submit" class="btn btn-secondary btn-sm" style="align-self: flex-start;">Add Account</button>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" onclick="this.closest('dialog').close()">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Backup & Restore (.vault) -->
+  <dialog id="dialog-backup-restore" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Encrypted Backup & Restore</h2>
+        <button type="button" class="btn btn-icon btn-sm" onclick="this.closest('dialog').close()">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Export Section -->
+        <div style="background: var(--bg-surface-2); padding: 18px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px;">
+          <h3 style="font-size: 0.95rem; font-weight: 600; color: #ffffff;">Export Encrypted Vault</h3>
+          <p style="font-size: 0.8rem; color: var(--text-secondary);">
+            Downloads a timestamped <code>.vault</code> file containing your complete portfolio encrypted with AES-GCM-256 and PBKDF2. Cannot be opened without your master password.
+          </p>
+          <button type="button" id="btn-export-backup" class="btn btn-primary btn-sm" style="align-self: flex-start;">
+            Download .vault Backup
+          </button>
+        </div>
+
+        <!-- Import Section -->
+        <div style="background: var(--bg-surface-2); padding: 18px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 12px; margin-top: 6px;">
+          <h3 style="font-size: 0.95rem; font-weight: 600; color: #ffffff;">Restore from .vault File</h3>
+          <p style="font-size: 0.8rem; color: var(--text-secondary);">
+            Safely verify and restore an existing backup file. The backup is decrypted in memory first to check data integrity before writing to IndexedDB.
+          </p>
+
+          <div class="form-group">
+            <label class="form-label" for="backup-file-input">Select .vault File</label>
+            <input type="file" id="backup-file-input" accept=".vault,.json" class="input-text" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="backup-file-password">Master Password for File</label>
+            <input type="password" id="backup-file-password" class="input-text" placeholder="Enter password for this backup file" />
+          </div>
+
+          <div id="backup-error-box" class="error-banner" style="display: none;"></div>
+          <div id="backup-preview-box" style="display: none;"></div>
+
+          <div style="display: flex; gap: 8px;">
+            <button type="button" id="btn-preview-backup" class="btn btn-secondary btn-sm">
+              Inspect & Verify Backup
+            </button>
+            <button type="button" id="btn-confirm-restore" class="btn btn-accent btn-sm" style="display: none;">
+              Confirm & Restore Vault
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Vault Settings -->
+  <dialog id="dialog-settings" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Settings & Privacy</h2>
+        <button type="button" class="btn btn-icon btn-sm" onclick="this.closest('dialog').close()">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-settings" style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="form-group">
+            <label class="form-label" for="setting-privacy-mode">Privacy Mode for Price Fetching</label>
+            <select id="setting-privacy-mode" class="select-modern">
+              <option value="standard">Standard Privacy (Recommended: queries top public coins batch to obfuscate your holdings)</option>
+              <option value="targeted">Targeted (Queries only held assets; less bandwidth, provider sees asset IDs)</option>
+              <option value="offline">Offline Mode (Zero network requests; uses cached or manual prices)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="setting-currency">Base Currency</label>
+              <select id="setting-currency" class="select-modern">
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="setting-autolock">Auto-Lock Inactivity (Minutes)</label>
+              <input type="number" id="setting-autolock" min="1" max="120" class="input-text tabular-nums" value="15" />
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-sm" style="align-self: flex-start;">Save Preferences</button>
+        </form>
+
+        <!-- Change Password Section -->
+        <form id="form-change-password" style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <h3 style="font-size: 0.85rem; font-weight: 600; color: #ffffff;">Change Master Password</h3>
+          <p style="font-size: 0.75rem; color: var(--text-secondary);">
+            Re-encrypts your current vault with a fresh random salt and 600,000 PBKDF2 iterations.
+          </p>
+          <div class="form-row">
+            <div class="form-group">
+              <input type="password" id="setting-new-password" class="input-text" placeholder="New master password (min 8 chars)" />
+            </div>
+            <div class="form-group">
+              <input type="password" id="setting-confirm-password" class="input-text" placeholder="Confirm new password" />
+            </div>
+          </div>
+          <div id="pw-change-msg" style="font-size: 0.8rem;"></div>
+          <button type="submit" class="btn btn-secondary btn-sm" style="align-self: flex-start;">Update Master Password</button>
+        </form>
+
+        <!-- Danger Zone -->
+        <div style="margin-top: 14px; border-top: 1px solid rgba(218, 54, 51, 0.3); padding-top: 14px; display: flex; flex-direction: column; gap: 8px;">
+          <h3 style="font-size: 0.85rem; font-weight: 600; color: var(--color-red-light);">Danger Zone</h3>
+          <p style="font-size: 0.75rem; color: var(--text-secondary);">
+            Wipe all local IndexedDB data and reset the vault completely.
+          </p>
+          <button type="button" id="btn-reset-vault" class="btn btn-danger btn-sm" style="align-self: flex-start;">
+            Delete Local Vault Data
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Offline ECDSA License Activation -->
+  <dialog id="dialog-license" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Vaultfolio Lifetime Pro</h2>
+        <button type="button" class="btn btn-icon btn-sm" onclick="this.closest('dialog').close()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.82rem; color: var(--text-secondary);">
+          Vaultfolio is 100% serverless. Licensing uses cryptographic digital signatures (ECDSA P-256). No emails, hardware IDs, or server check-ins are required.
+        </p>
+
+        <div style="background: var(--bg-surface-2); padding: 14px; border-radius: var(--radius-md); font-size: 0.8rem; border: 1px solid var(--border-subtle);">
+          <div style="font-weight: 600; color: #ffffff; margin-bottom: 6px;">Pro Features Included:</div>
+          <ul style="padding-left: 18px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 4px;">
+            <li>Unlimited Accounts & Multi-Portfolio Grouping</li>
+            <li>Cost Basis & FIFO Tax Breakdown</li>
+            <li>Advanced Donut & Historical Asset Allocation</li>
+            <li>Priority Development & Custom Asset Profiles</li>
+          </ul>
+        </div>
+
+        <form id="form-license" style="display: flex; flex-direction: column; gap: 10px;">
+          <div class="form-group">
+            <label class="form-label" for="license-token-input">Paste License Token or JSON</label>
+            <textarea id="license-token-input" class="textarea-modern" rows="4" placeholder="eyJwYXlsb2FkIjp7... or { 'payload': ... }" required></textarea>
+          </div>
+          <div id="license-status-msg" style="font-size: 0.8rem; font-weight: 500;"></div>
+          <button type="submit" class="btn btn-accent btn-sm" style="align-self: flex-start;">
+            Verify & Activate License
+          </button>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Manual Price Override -->
+  <dialog id="dialog-manual-price" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title" id="manual-price-title">Manual Price Override</h2>
+        <button type="button" class="btn btn-icon btn-sm" onclick="this.closest('dialog').close()">✕</button>
+      </div>
+      <form id="form-manual-price">
+        <div class="modal-body">
+          <input type="hidden" id="manual-price-asset-id" />
+          <div class="form-group">
+            <label class="form-label" for="manual-price-value">Custom Price (in Fiat)</label>
+            <input type="number" step="any" min="0" id="manual-price-value" class="input-text tabular-nums" placeholder="0.00" required />
+            <span class="input-help">Set to 0 or leave empty to restore live market prices.</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Price</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

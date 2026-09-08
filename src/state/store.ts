@@ -1,0 +1,562 @@
+import {
+  DecryptedVault,
+  VaultMetadata,
+  EncryptedVaultRecord,
+  PriceRecord,
+  Transaction,
+  Account,
+  UserSettings,
+} from '../core/models';
+import {
+  generateSalt,
+  generateVaultId,
+  deriveKeyFromPassword,
+  encryptPayload,
+  decryptPayload,
+  bufferToBase64,
+  base64ToUint8Array,
+  DEFAULT_PBKDF2_ITERATIONS,
+} from '../core/crypto';
+import {
+  hasExistingVault,
+  getVaultMetadata,
+  getEncryptedRecord,
+  saveVaultAtomic,
+  requestPersistentStorage,
+} from '../core/db';
+import { fetchAssetPrices } from '../core/api';
+import { verifyLicenseKey } from '../core/license';
+
+export interface AppState {
+  hasVault: boolean;
+  isUnlocked: boolean;
+  isSaving: boolean;
+  saveError: string | null;
+  isMasked: boolean;
+  isPro: boolean;
+  autoLockCountdownSec: number;
+  metadata: VaultMetadata | null;
+  vault: DecryptedVault | null;
+  prices: Record<string, PriceRecord>;
+  priceStatus: 'live' | 'cache' | 'offline' | 'error';
+  lastPriceUpdate: number | null;
+}
+
+type Subscriber = (state: AppState) => void;
+
+class StateStore {
+  private cryptoKey: CryptoKey | null = null;
+  private subscribers: Set<Subscriber> = new Set();
+  private broadcastChannel: BroadcastChannel | null = null;
+  private autoLockInterval: number | null = null;
+  private lastActivityTimestamp: number = Date.now();
+  private priceRefreshInterval: number | null = null;
+
+  private state: AppState = {
+    hasVault: false,
+    isUnlocked: false,
+    isSaving: false,
+    saveError: null,
+    isMasked: false,
+    isPro: false,
+    autoLockCountdownSec: 900,
+    metadata: null,
+    vault: null,
+    prices: {},
+    priceStatus: 'offline',
+    lastPriceUpdate: null,
+  };
+
+  constructor() {
+    this.initBroadcastChannel();
+    this.initActivityListeners();
+  }
+
+  public getState(): AppState {
+    return { ...this.state };
+  }
+
+  public subscribe(fn: Subscriber): () => void {
+    this.subscribers.add(fn);
+    fn(this.getState());
+    return () => {
+      this.subscribers.delete(fn);
+    };
+  }
+
+  private notify(): void {
+    const currentState = this.getState();
+    this.subscribers.forEach((fn) => fn(currentState));
+  }
+
+  private initBroadcastChannel(): void {
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        this.broadcastChannel = new BroadcastChannel('vaultfolio_sync');
+        this.broadcastChannel.onmessage = (event) => {
+          if (event.data?.type === 'LOCK') {
+            this.lockVault(false);
+          } else if (event.data?.type === 'REVISION_UPDATE') {
+            // Sibling tab updated vault
+            if (this.state.isUnlocked) {
+              this.reloadVaultFromDb();
+            }
+          }
+        };
+      } catch {
+        // BroadcastChannel unsupported or restricted in context
+      }
+    }
+  }
+
+  private initActivityListeners(): void {
+    const resetTimer = () => {
+      this.lastActivityTimestamp = Date.now();
+      if (this.state.vault) {
+        this.state.autoLockCountdownSec = this.state.vault.settings.autoLockMinutes * 60;
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      ['mousemove', 'keydown', 'touchstart', 'scroll', 'click'].forEach((event) => {
+        window.addEventListener(event, resetTimer, { passive: true });
+      });
+
+      window.addEventListener('beforeunload', () => {
+        // Do not keep unneeded memory
+        this.cryptoKey = null;
+      });
+    }
+  }
+
+  public async init(): Promise<void> {
+    await requestPersistentStorage();
+    const exists = await hasExistingVault();
+    const meta = exists ? await getVaultMetadata() : null;
+
+    let isPro = false;
+    if (meta?.licenseKey) {
+      const res = await verifyLicenseKey(meta.licenseKey);
+      isPro = res.valid;
+    }
+
+    this.state = {
+      ...this.state,
+      hasVault: exists,
+      metadata: meta,
+      isPro,
+    };
+    this.notify();
+  }
+
+  public async setupNewVault(password: string): Promise<void> {
+    const salt = generateSalt();
+    const vaultId = generateVaultId();
+    const iterations = DEFAULT_PBKDF2_ITERATIONS;
+
+    const key = await deriveKeyFromPassword(password, salt, iterations);
+    this.cryptoKey = key;
+
+    const defaultVault: DecryptedVault = {
+      revision: 1,
+      settings: {
+        currency: 'USD',
+        privacyMode: 'standard',
+        autoLockMinutes: 15,
+        theme: 'dark',
+        hideZeroBalances: false,
+      },
+      accounts: [
+        {
+          id: 'acc_main',
+          name: 'Primary Wallet',
+          type: 'hot_wallet',
+          createdAt: new Date().toISOString(),
+          notes: 'Default personal wallet',
+        },
+        {
+          id: 'acc_cold',
+          name: 'Cold Storage',
+          type: 'cold_storage',
+          createdAt: new Date().toISOString(),
+          notes: 'Hardware / offline storage',
+        },
+      ],
+      transactions: [],
+      manualPrices: {},
+      lastSavedAt: new Date().toISOString(),
+    };
+
+    const aad = {
+      formatVersion: 1,
+      vaultId: vaultId,
+      revision: 1,
+    };
+
+    const encrypted = await encryptPayload(JSON.stringify(defaultVault), key, aad);
+
+    const meta: VaultMetadata = {
+      id: 'config',
+      formatVersion: 1,
+      vaultId,
+      salt: bufferToBase64(salt),
+      iterations,
+      revision: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const record: EncryptedVaultRecord = {
+      id: 'portfolio_payload',
+      iv: encrypted.iv,
+      data: encrypted.ciphertext,
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await saveVaultAtomic(meta, record);
+
+    this.state = {
+      ...this.state,
+      hasVault: true,
+      isUnlocked: true,
+      metadata: meta,
+      vault: defaultVault,
+      autoLockCountdownSec: defaultVault.settings.autoLockMinutes * 60,
+    };
+
+    this.startTimers();
+    this.notify();
+    this.refreshPrices();
+  }
+
+  public async unlockVault(password: string): Promise<void> {
+    const meta = await getVaultMetadata();
+    const record = await getEncryptedRecord();
+
+    if (!meta || !record) {
+      throw new Error('Vault database records not found.');
+    }
+
+    const salt = base64ToUint8Array(meta.salt);
+    const key = await deriveKeyFromPassword(password, salt, meta.iterations);
+
+    const aad = {
+      formatVersion: meta.formatVersion,
+      vaultId: meta.vaultId,
+      revision: record.revision,
+    };
+
+    const plaintext = await decryptPayload(
+      {
+        ciphertext: record.data,
+        iv: record.iv,
+      },
+      key,
+      aad
+    );
+
+    const decryptedVault: DecryptedVault = JSON.parse(plaintext);
+    this.cryptoKey = key;
+
+    let isPro = false;
+    if (meta.licenseKey) {
+      const res = await verifyLicenseKey(meta.licenseKey);
+      isPro = res.valid;
+    }
+
+    this.state = {
+      ...this.state,
+      isUnlocked: true,
+      metadata: meta,
+      vault: decryptedVault,
+      isPro,
+      autoLockCountdownSec: decryptedVault.settings.autoLockMinutes * 60,
+    };
+
+    this.startTimers();
+    this.notify();
+    this.refreshPrices();
+  }
+
+  private startTimers(): void {
+    this.stopTimers();
+
+    // Auto-lock countdown tick every second
+    this.autoLockInterval = window.setInterval(() => {
+      if (!this.state.isUnlocked || !this.state.vault) return;
+
+      const elapsedSec = Math.floor((Date.now() - this.lastActivityTimestamp) / 1000);
+      const totalTimeoutSec = this.state.vault.settings.autoLockMinutes * 60;
+      const remainingSec = Math.max(0, totalTimeoutSec - elapsedSec);
+
+      this.state.autoLockCountdownSec = remainingSec;
+
+      if (remainingSec <= 0) {
+        this.lockVault(true);
+      } else {
+        this.notify();
+      }
+    }, 1000);
+
+    // Auto price refresh every 90 seconds
+    this.priceRefreshInterval = window.setInterval(() => {
+      if (this.state.isUnlocked && document.visibilityState === 'visible') {
+        this.refreshPrices();
+      }
+    }, 90_000);
+  }
+
+  private stopTimers(): void {
+    if (this.autoLockInterval !== null) {
+      clearInterval(this.autoLockInterval);
+      this.autoLockInterval = null;
+    }
+    if (this.priceRefreshInterval !== null) {
+      clearInterval(this.priceRefreshInterval);
+      this.priceRefreshInterval = null;
+    }
+  }
+
+  public lockVault(broadcast = true): void {
+    this.stopTimers();
+    this.cryptoKey = null;
+
+    if (broadcast && this.broadcastChannel) {
+      this.broadcastChannel.postMessage({ type: 'LOCK' });
+    }
+
+    this.state = {
+      ...this.state,
+      isUnlocked: false,
+      vault: null,
+      saveError: null,
+    };
+    this.notify();
+  }
+
+  public togglePrivacyMask(): void {
+    this.state.isMasked = !this.state.isMasked;
+    this.notify();
+  }
+
+  public async saveCurrentVault(): Promise<void> {
+    if (!this.state.vault || !this.state.metadata || !this.cryptoKey) return;
+
+    this.state.isSaving = true;
+    this.state.saveError = null;
+    this.notify();
+
+    try {
+      const currentVault = this.state.vault;
+      const currentMeta = this.state.metadata;
+      const nextRevision = currentVault.revision + 1;
+
+      currentVault.revision = nextRevision;
+      currentVault.lastSavedAt = new Date().toISOString();
+
+      const aad = {
+        formatVersion: currentMeta.formatVersion,
+        vaultId: currentMeta.vaultId,
+        revision: nextRevision,
+      };
+
+      const encrypted = await encryptPayload(
+        JSON.stringify(currentVault),
+        this.cryptoKey,
+        aad
+      );
+
+      const nextMeta: VaultMetadata = {
+        ...currentMeta,
+        revision: nextRevision,
+        updatedAt: currentVault.lastSavedAt,
+      };
+
+      const nextRecord: EncryptedVaultRecord = {
+        id: 'portfolio_payload',
+        iv: encrypted.iv,
+        data: encrypted.ciphertext,
+        revision: nextRevision,
+        updatedAt: currentVault.lastSavedAt,
+      };
+
+      await saveVaultAtomic(nextMeta, nextRecord);
+
+      this.state.metadata = nextMeta;
+      this.state.isSaving = false;
+      this.notify();
+
+      if (this.broadcastChannel) {
+        this.broadcastChannel.postMessage({
+          type: 'REVISION_UPDATE',
+          revision: nextRevision,
+        });
+      }
+    } catch (err) {
+      this.state.isSaving = false;
+      this.state.saveError = (err as Error).message;
+      this.notify();
+      throw err;
+    }
+  }
+
+  private async reloadVaultFromDb(): Promise<void> {
+    if (!this.cryptoKey) return;
+    try {
+      const meta = await getVaultMetadata();
+      const record = await getEncryptedRecord();
+      if (!meta || !record) return;
+
+      const aad = {
+        formatVersion: meta.formatVersion,
+        vaultId: meta.vaultId,
+        revision: record.revision,
+      };
+
+      const plaintext = await decryptPayload(
+        { ciphertext: record.data, iv: record.iv },
+        this.cryptoKey,
+        aad
+      );
+
+      this.state.metadata = meta;
+      this.state.vault = JSON.parse(plaintext);
+      this.notify();
+    } catch {
+      // If decryption fails, safely lock
+      this.lockVault(false);
+    }
+  }
+
+  public async refreshPrices(): Promise<void> {
+    if (!this.state.vault) return;
+
+    const heldAssetIds = Array.from(
+      new Set(this.state.vault.transactions.map((t) => t.assetId))
+    );
+
+    const { settings } = this.state.vault;
+
+    if (settings.privacyMode === 'offline') {
+      this.state.priceStatus = 'offline';
+      this.notify();
+      return;
+    }
+
+    try {
+      const result = await fetchAssetPrices(
+        heldAssetIds,
+        settings.privacyMode,
+        settings.currency
+      );
+
+      this.state.prices = {
+        ...this.state.prices,
+        ...result.prices,
+      };
+      this.state.lastPriceUpdate = Date.now();
+      this.state.priceStatus = result.isRateLimited ? 'cache' : 'live';
+      this.notify();
+    } catch {
+      this.state.priceStatus = 'error';
+      this.notify();
+    }
+  }
+
+  public async addTransaction(txData: Omit<Transaction, 'id'>): Promise<void> {
+    if (!this.state.vault) return;
+
+    const newTx: Transaction = {
+      ...txData,
+      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    };
+
+    this.state.vault.transactions.push(newTx);
+    await this.saveCurrentVault();
+    this.refreshPrices();
+  }
+
+  public async deleteTransaction(id: string): Promise<void> {
+    if (!this.state.vault) return;
+
+    this.state.vault.transactions = this.state.vault.transactions.filter(
+      (t) => t.id !== id
+    );
+    await this.saveCurrentVault();
+  }
+
+  public async addAccount(accountData: Omit<Account, 'id' | 'createdAt'>): Promise<void> {
+    if (!this.state.vault) return;
+
+    const newAccount: Account = {
+      ...accountData,
+      id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.state.vault.accounts.push(newAccount);
+    await this.saveCurrentVault();
+  }
+
+  public async updateSettings(settingsData: Partial<UserSettings>): Promise<void> {
+    if (!this.state.vault) return;
+
+    this.state.vault.settings = {
+      ...this.state.vault.settings,
+      ...settingsData,
+    };
+    await this.saveCurrentVault();
+    this.refreshPrices();
+  }
+
+  public async setManualPrice(assetId: string, price: string): Promise<void> {
+    if (!this.state.vault) return;
+
+    if (!price || parseFloat(price) <= 0) {
+      delete this.state.vault.manualPrices[assetId];
+    } else {
+      this.state.vault.manualPrices[assetId] = price;
+    }
+    await this.saveCurrentVault();
+    this.notify();
+  }
+
+  public async applyLicense(licenseKey: string): Promise<void> {
+    const result = await verifyLicenseKey(licenseKey);
+    if (!result.valid || !this.state.metadata) {
+      throw new Error(result.error || 'Invalid license key.');
+    }
+
+    this.state.metadata.licenseKey = licenseKey;
+    this.state.isPro = true;
+
+    // Save metadata
+    const record = await getEncryptedRecord();
+    if (record) {
+      await saveVaultAtomic(this.state.metadata, record);
+    }
+    this.notify();
+  }
+
+  public async changePassword(newPassword: string): Promise<void> {
+    if (!this.state.vault || !this.state.metadata) {
+      throw new Error('Vault is not unlocked.');
+    }
+
+    const newSalt = generateSalt();
+    const newKey = await deriveKeyFromPassword(
+      newPassword,
+      newSalt,
+      DEFAULT_PBKDF2_ITERATIONS
+    );
+
+    this.cryptoKey = newKey;
+    this.state.metadata.salt = bufferToBase64(newSalt);
+    this.state.metadata.iterations = DEFAULT_PBKDF2_ITERATIONS;
+
+    await this.saveCurrentVault();
+  }
+}
+
+export const store = new StateStore();
