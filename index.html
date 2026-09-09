@@ -117,7 +117,7 @@
         <div id="accounts-list-container" style="display: flex; flex-direction: column; gap: 8px;"></div>
 
         <form id="form-add-account" style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 10px;">
-          <h3 style="font-size: 0.85rem; font-weight: 600; color: #ffffff;">+ Add New Account</h3>
+          <h3 style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);">+ Add New Account</h3>
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="acc-name">Account Name</label>
@@ -157,7 +157,7 @@
       <div class="modal-body">
         <!-- Export Section -->
         <div style="background: var(--bg-surface-2); padding: 18px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px;">
-          <h3 style="font-size: 0.95rem; font-weight: 600; color: #ffffff;">Export Encrypted Vault</h3>
+          <h3 style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary);">Export Encrypted Vault</h3>
           <p style="font-size: 0.8rem; color: var(--text-secondary);">
             Downloads a timestamped <code>.vault</code> file containing your complete portfolio encrypted with AES-GCM-256 and PBKDF2. Cannot be opened without your master password.
           </p>
@@ -168,7 +168,7 @@
 
         <!-- Import Section -->
         <div style="background: var(--bg-surface-2); padding: 18px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 12px; margin-top: 6px;">
-          <h3 style="font-size: 0.95rem; font-weight: 600; color: #ffffff;">Restore from .vault File</h3>
+          <h3 style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary);">Restore from .vault File</h3>
           <p style="font-size: 0.8rem; color: var(--text-secondary);">
             Safely verify and restore an existing backup file. The backup is decrypted in memory first to check data integrity before writing to IndexedDB.
           </p>
@@ -233,18 +233,43 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="setting-autolock">Auto-Lock Inactivity (Minutes)</label>
-              <input type="number" id="setting-autolock" min="1" max="120" class="input-text tabular-nums" value="15" />
+              <label class="form-label" for="setting-theme">Color Theme</label>
+              <select id="setting-theme" class="select-modern">
+                <option value="system">System (Matches OS / Browser)</option>
+                <option value="dark">Dark Theme</option>
+                <option value="light">Light Theme</option>
+              </select>
             </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="setting-autolock">Auto-Lock Inactivity (Minutes)</label>
+            <input type="number" id="setting-autolock" min="1" max="120" class="input-text tabular-nums" value="15" />
           </div>
 
           <button type="submit" class="btn btn-primary btn-sm" style="align-self: flex-start;">Save Preferences</button>
         </form>
 
+        <!-- Demo & Testing Section -->
+        <div style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 8px;">
+          <h3 style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);">Demo & Testing Data</h3>
+          <p style="font-size: 0.75rem; color: var(--text-secondary);">
+            Load a complete multi-asset demo portfolio (BTC, ETH, Base, USDC, SOL, ATOM, SUI, VVV) or easily clear all transactions to start fresh.
+          </p>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" id="btn-load-demo-data" class="btn btn-secondary btn-sm">
+              ⚡ Load Demo Portfolio
+            </button>
+            <button type="button" id="btn-clear-transactions" class="btn btn-secondary btn-sm" style="color: var(--color-gold); border-color: rgba(210, 153, 34, 0.35);">
+              🗑️ Clear All Transactions
+            </button>
+          </div>
+        </div>
+
         <!-- Change Password Section -->
         <form id="form-change-password" style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 10px;">
           <input type="text" name="username" value="master-vault" autocomplete="username" style="display:none;" aria-hidden="true" tabindex="-1" />
-          <h3 style="font-size: 0.85rem; font-weight: 600; color: #ffffff;">Change Master Password</h3>
+          <h3 style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);">Change Master Password</h3>
           <p style="font-size: 0.75rem; color: var(--text-secondary);">
             Re-encrypts your current vault with a fresh random salt and 600,000 PBKDF2 iterations.
           </p>
@@ -290,7 +315,7 @@
         </p>
 
         <div style="background: var(--bg-surface-2); padding: 14px; border-radius: var(--radius-md); font-size: 0.8rem; border: 1px solid var(--border-subtle);">
-          <div style="font-weight: 600; color: #ffffff; margin-bottom: 6px;">Pro Features Included:</div>
+          <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 6px;">Pro Features Included:</div>
           <ul style="padding-left: 18px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 4px;">
             <li>Unlimited Accounts & Multi-Portfolio Grouping</li>
             <li>Cost Basis & FIFO Tax Breakdown</li>

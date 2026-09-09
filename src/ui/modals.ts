@@ -184,7 +184,7 @@ function setupAddTransactionModal(): void {
         <div class="custom-asset-pill">
           ${thumb ? `<img src="${thumb}" alt="${symbol}" />` : ''}
           <div style="display: flex; flex-direction: column;">
-            <strong style="color: #ffffff;">${name} (${symbol})</strong>
+            <strong style="color: var(--text-primary);">${name} (${symbol})</strong>
             <span style="font-size: 0.7rem; color: var(--text-muted); font-family: monospace;">CoinGecko ID: ${id}</span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-custom" style="margin-left: auto; padding: 2px 8px; font-size: 0.72rem;">Change</button>
@@ -346,7 +346,7 @@ export function populateAccountsList(): void {
       (acc) => `
       <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-surface-2); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);">
         <div>
-          <div style="font-weight: 600; color: #ffffff; font-size: 0.9rem;">${acc.name}</div>
+          <div style="font-weight: 600; color: var(--text-primary); font-size: 0.9rem;">${acc.name}</div>
           <div style="font-size: 0.72rem; color: var(--text-secondary); text-transform: uppercase;">${acc.type.replace('_', ' ')}</div>
         </div>
       </div>
@@ -467,14 +467,32 @@ function setupSettingsModal(): void {
     const currency = (document.getElementById('setting-currency') as HTMLSelectElement).value as any;
     const privacyMode = (document.getElementById('setting-privacy-mode') as HTMLSelectElement).value as any;
     const autoLockMinutes = parseInt((document.getElementById('setting-autolock') as HTMLInputElement).value, 10) || 15;
+    const theme = (document.getElementById('setting-theme') as HTMLSelectElement)?.value as any;
 
     await store.updateSettings({
       currency,
       privacyMode,
       autoLockMinutes,
+      ...(theme ? { theme } : {}),
     });
 
     dialog.close();
+  });
+
+  const loadDemoBtn = document.getElementById('btn-load-demo-data');
+  loadDemoBtn?.addEventListener('click', async () => {
+    if (confirm('Load demo portfolio with sample accounts and transactions (BTC, ETH, Base, USDC, SOL)?')) {
+      await store.loadDemoData();
+      dialog.close();
+    }
+  });
+
+  const clearTxBtn = document.getElementById('btn-clear-transactions');
+  clearTxBtn?.addEventListener('click', async () => {
+    if (confirm('Are you sure you want to clear all transactions? Your vault password and accounts will be kept, but transactions will be reset.')) {
+      await store.clearTransactions();
+      dialog.close();
+    }
   });
 
   pwForm?.addEventListener('submit', async (e) => {

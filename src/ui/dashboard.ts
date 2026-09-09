@@ -5,6 +5,7 @@ import { DonutChart } from './chart';
 import { renderAssetsTable } from './assetsTable';
 import { renderTransactionsTable } from './transactionsTable';
 import { openAddTxModal, openManualPriceModal, populateAccountsList } from './modals';
+import { cycleTheme, getStoredTheme } from '../core/theme';
 
 let donutChartInstance: DonutChart | null = null;
 
@@ -20,6 +21,20 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
 
   const lockMinutes = Math.floor(autoLockCountdownSec / 60);
   const lockSeconds = (autoLockCountdownSec % 60).toString().padStart(2, '0');
+
+  const currentTheme = vault.settings.theme || getStoredTheme();
+  let themeIconSvg = '';
+  let themeTitle = '';
+  if (currentTheme === 'light') {
+    themeTitle = 'Theme: Light (Click to switch to Dark)';
+    themeIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>`;
+  } else if (currentTheme === 'dark') {
+    themeTitle = 'Theme: Dark (Click to switch to System)';
+    themeIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`;
+  } else {
+    themeTitle = 'Theme: System Auto (Click to switch to Light)';
+    themeIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>`;
+  }
 
   container.innerHTML = `
     <!-- Top Navigation Header -->
@@ -90,6 +105,11 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
           <!-- Pro License -->
           <button id="btn-open-license" class="btn ${isPro ? 'btn-secondary' : 'btn-accent'} btn-sm">
             ${isPro ? 'Pro Active' : 'Upgrade Pro'}
+          </button>
+
+          <!-- Theme Toggle (System / Dark / Light) -->
+          <button id="btn-toggle-theme" class="btn btn-icon" title="${themeTitle}">
+            ${themeIconSvg}
           </button>
 
           <!-- Settings -->
@@ -217,7 +237,7 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
                   (acc) => `
                 <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--bg-surface-2); border-radius: var(--radius-md);">
                   <div>
-                    <div style="font-weight: 600; font-size: 0.85rem; color: #ffffff;">${acc.name}</div>
+                    <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">${acc.name}</div>
                     <div style="font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase;">${acc.type.replace('_', ' ')}</div>
                   </div>
                   <span class="status-indicator live" title="Active"></span>
@@ -305,6 +325,12 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
     store.togglePrivacyMask();
   });
 
+  container.querySelector('#btn-toggle-theme')?.addEventListener('click', async () => {
+    const curTheme = vault.settings.theme || getStoredTheme();
+    const nextTheme = cycleTheme(curTheme);
+    await store.updateSettings({ theme: nextTheme });
+  });
+
   container.querySelector('#btn-lock-now')?.addEventListener('click', () => {
     store.lockVault(true);
   });
@@ -315,6 +341,10 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
       (document.getElementById('setting-currency') as HTMLSelectElement).value = vault.settings.currency;
       (document.getElementById('setting-privacy-mode') as HTMLSelectElement).value = vault.settings.privacyMode;
       (document.getElementById('setting-autolock') as HTMLInputElement).value = vault.settings.autoLockMinutes.toString();
+      const themeSelect = document.getElementById('setting-theme') as HTMLSelectElement | null;
+      if (themeSelect) {
+        themeSelect.value = vault.settings.theme || 'system';
+      }
       dialog.showModal();
     }
   });

@@ -28,6 +28,8 @@ import {
 } from '../core/db';
 import { fetchAssetPrices } from '../core/api';
 import { verifyLicenseKey } from '../core/license';
+import { getDemoAccounts, getDemoTransactions } from '../core/demoData';
+import { applyTheme, getStoredTheme } from '../core/theme';
 
 export interface AppState {
   isInitialized: boolean;
@@ -168,7 +170,7 @@ class StateStore {
         currency: 'USD',
         privacyMode: 'standard',
         autoLockMinutes: 15,
-        theme: 'dark',
+        theme: getStoredTheme(),
         hideZeroBalances: false,
       },
       accounts: [
@@ -288,6 +290,9 @@ class StateStore {
     };
 
     this.startTimers();
+    if (decryptedVault.settings?.theme) {
+      applyTheme(decryptedVault.settings.theme);
+    }
     this.notify();
     this.refreshPrices();
 
@@ -559,8 +564,47 @@ class StateStore {
       ...this.state.vault.settings,
       ...settingsData,
     };
+
+    if (settingsData.theme) {
+      applyTheme(settingsData.theme);
+    }
+
     await this.saveCurrentVault();
     this.refreshPrices();
+  }
+
+  public async loadDemoData(): Promise<void> {
+    if (!this.state.vault) return;
+
+    const demoAccounts = getDemoAccounts();
+    const demoTransactions = getDemoTransactions();
+
+    // Merge accounts without duplicating IDs
+    const existingAccIds = new Set(this.state.vault.accounts.map((a) => a.id));
+    for (const acc of demoAccounts) {
+      if (!existingAccIds.has(acc.id)) {
+        this.state.vault.accounts.push(acc);
+        existingAccIds.add(acc.id);
+      }
+    }
+
+    // Set demo transactions
+    this.state.vault.transactions = [...demoTransactions];
+
+    await this.saveCurrentVault();
+    this.notify();
+    await this.refreshPrices();
+  }
+
+  public async clearTransactions(): Promise<void> {
+    if (!this.state.vault) return;
+
+    this.state.vault.transactions = [];
+    this.state.vault.manualPrices = {};
+
+    await this.saveCurrentVault();
+    this.notify();
+    await this.refreshPrices();
   }
 
   public async setManualPrice(assetId: string, price: string): Promise<void> {

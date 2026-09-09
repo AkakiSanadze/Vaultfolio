@@ -45,11 +45,13 @@ export interface Transaction {
   notes?: string;
 }
 
+export type AppTheme = 'system' | 'dark' | 'light';
+
 export interface UserSettings {
   currency: 'USD' | 'EUR' | 'GBP';
   privacyMode: PrivacyMode;
   autoLockMinutes: number;
-  theme: 'dark';
+  theme: AppTheme;
   hideZeroBalances: boolean;
 }
 

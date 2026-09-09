@@ -1,11 +1,31 @@
 import { store } from '../state/store';
+import { cycleTheme, getStoredTheme, applyTheme } from '../core/theme';
 
 export function renderLockscreen(container: HTMLElement): void {
   const state = store.getState();
   const isSetup = !state.hasVault;
 
+  const currentTheme = getStoredTheme();
+  let themeIconSvg = '';
+  let themeTitle = '';
+  if (currentTheme === 'light') {
+    themeTitle = 'Theme: Light (Click to switch to Dark)';
+    themeIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>`;
+  } else if (currentTheme === 'dark') {
+    themeTitle = 'Theme: Dark (Click to switch to System)';
+    themeIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`;
+  } else {
+    themeTitle = 'Theme: System Auto (Click to switch to Light)';
+    themeIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>`;
+  }
+
   container.innerHTML = `
     <div class="lockscreen-wrapper">
+      <div class="lockscreen-top-actions">
+        <button id="btn-lockscreen-theme" class="btn btn-icon" title="${themeTitle}">
+          ${themeIconSvg}
+        </button>
+      </div>
       <div class="lockscreen-card">
         <div class="lockscreen-logo">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -175,6 +195,16 @@ export function renderLockscreen(container: HTMLElement): void {
       if (restoreModal) {
         restoreModal.showModal();
       }
+    });
+  }
+
+  const themeBtn = container.querySelector('#btn-lockscreen-theme');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const cur = getStoredTheme();
+      const next = cycleTheme(cur);
+      applyTheme(next);
+      renderLockscreen(container);
     });
   }
 }

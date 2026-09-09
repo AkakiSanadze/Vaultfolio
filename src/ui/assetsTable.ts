@@ -1,6 +1,7 @@
 import { PortfolioSummary } from '../core/models';
 import { formatCurrency, formatCrypto, formatPercentage } from '../core/decimal';
 import { getAssetColor } from './chart';
+import { store } from '../state/store';
 
 export function renderAssetsTable(
   container: HTMLElement,
@@ -20,19 +21,33 @@ export function renderAssetsTable(
           </svg>
         </div>
         <div>
-          <h3 style="font-size: 1rem; font-weight: 600; color: #ffffff;">No Assets Tracked</h3>
+          <h3 style="font-size: 1rem; font-weight: 600; color: var(--text-primary);">No Assets Tracked</h3>
           <p style="font-size: 0.8rem; color: var(--text-secondary); max-width: 320px; margin-top: 4px;">
             Record your first buy, transfer, or initial balance to begin local-first portfolio tracking.
           </p>
         </div>
-        <button id="btn-empty-add-tx" class="btn btn-primary btn-sm" style="margin-top: 6px;">
-          + Add First Transaction
-        </button>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; margin-top: 6px;">
+          <button id="btn-empty-add-tx" class="btn btn-primary btn-sm">
+            + Add First Transaction
+          </button>
+          <button id="btn-empty-load-demo" class="btn btn-secondary btn-sm" title="Load sample transactions and accounts">
+            ⚡ Load Demo Portfolio
+          </button>
+        </div>
       </div>
     `;
 
     container.querySelector('#btn-empty-add-tx')?.addEventListener('click', () => {
       onAddTxClick();
+    });
+
+    container.querySelector('#btn-empty-load-demo')?.addEventListener('click', async () => {
+      const btn = container.querySelector('#btn-empty-load-demo') as HTMLButtonElement;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Loading Demo...';
+      }
+      await store.loadDemoData();
     });
     return;
   }
@@ -85,7 +100,7 @@ export function renderAssetsTable(
             <span style="font-size: 0.72rem; color: var(--text-secondary); margin-left: 4px;">${asset.symbol}</span>
           </td>
           <td class="table-cell-num">
-            <span style="font-weight: 700; color: #ffffff;">${formatCurrency(asset.totalValue, currency, isMasked)}</span>
+            <span style="font-weight: 700; color: var(--text-primary);">${formatCurrency(asset.totalValue, currency, isMasked)}</span>
           </td>
           <td>
             <div style="display: flex; align-items: center; gap: 8px;">

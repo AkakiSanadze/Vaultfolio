@@ -85,7 +85,7 @@ export function renderTransactionsTable(
             </div>
           </td>
           <td class="table-cell-num">${formatCurrency(tx.unitPrice, currency, isMasked)}</td>
-          <td class="table-cell-num" style="font-weight: 600; color: #ffffff;">
+          <td class="table-cell-num" style="font-weight: 600; color: var(--text-primary);">
             ${formatCurrency(totalFiat, currency, isMasked)}
           </td>
           <td style="font-size: 0.78rem;">${accountDesc}</td>

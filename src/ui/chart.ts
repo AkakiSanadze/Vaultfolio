@@ -93,6 +93,10 @@ export class DonutChart {
         if (this.onHoverCallback) this.onHoverCallback(null);
       }
     });
+
+    window.addEventListener('vaultfolio_theme_changed', () => {
+      this.draw();
+    });
   }
 
   private checkHover(x: number, y: number): void {
@@ -203,8 +207,10 @@ export class DonutChart {
       this.ctx.fillStyle = seg.color;
       this.ctx.fill();
 
-      // Divider stroke between slices
-      this.ctx.strokeStyle = '#10141d';
+      // Divider stroke between slices (adapts to current theme)
+      const computed = getComputedStyle(document.documentElement);
+      const strokeColor = computed.getPropertyValue('--bg-surface-1').trim() || '#10141d';
+      this.ctx.strokeStyle = strokeColor;
       this.ctx.lineWidth = 2;
       this.ctx.stroke();
     });
@@ -244,7 +250,9 @@ export class DonutChart {
     this.ctx.arc(centerX, centerY, innerRadius, 2 * Math.PI, 0, true);
     this.ctx.closePath();
 
-    this.ctx.fillStyle = '#1e2634';
+    const computed = getComputedStyle(document.documentElement);
+    const emptyFill = computed.getPropertyValue('--bg-surface-3').trim() || '#1e2634';
+    this.ctx.fillStyle = emptyFill;
     this.ctx.fill();
   }
 }
