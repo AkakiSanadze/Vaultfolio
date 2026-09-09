@@ -342,50 +342,145 @@ async function fetchBaseUsdcBalance(address: string): Promise<string> {
   return formatUnits(rawUnits, 6);
 }
 
-/**
- * Cosmos Hub ATOM balance fetcher using public node REST API
- */
-async function fetchCosmosBalance(address: string): Promise<string> {
-  const res = await fetch(
-    `https://cosmos-rest.publicnode.com/cosmos/bank/v1beta1/balances/${encodeURIComponent(address)}`
-  );
-  if (!res.ok) {
-    throw new Error(`Cosmos API error (${res.status})`);
+async function fetchCosmosEndpoint(endpoint: string): Promise<any> {
+  try {
+    const res = await fetch(`https://cosmos-rest.publicnode.com${endpoint}`);
+    if (res.ok) return await res.json();
+  } catch {
+    // try fallback
   }
-  const data = await res.json();
-  const balances: Array<{ denom: string; amount: string }> = data.balances || [];
-  const atomEntry = balances.find((b) => b.denom === 'uatom');
-  if (!atomEntry) return '0';
-
-  const uatom = BigInt(atomEntry.amount || '0');
-  return formatUnits(uatom, 6);
+  try {
+    const res = await fetch(`https://rest.cosmos.directory/cosmoshub${endpoint}`);
+    if (res.ok) return await res.json();
+  } catch {
+    // non-fatal
+  }
+  return null;
 }
 
 /**
- * Sui Network SUI balance fetcher using public node JSON-RPC
+ * Cosmos Hub ATOM balance fetcher using public node REST API.
+ * Includes liquid bank balance, active delegations (staked),
+ * unbonding delegations, and accrued staking rewards.
+ */
+async function fetchCosmosBalance(address: string): Promise<string> {
+  const encodedAddr = encodeURIComponent(address);
+
+  // Fetch liquid balance, staked delegations, unbonding, and rewards in parallel
+  const [bankData, delegationsData, unbondingData, rewardsData] = await Promise.all([
+    fetchCosmosEndpoint(`/cosmos/bank/v1beta1/balances/${encodedAddr}`),
+    fetchCosmosEndpoint(`/cosmos/staking/v1beta1/delegations/${encodedAddr}`),
+    fetchCosmosEndpoint(`/cosmos/staking/v1beta1/delegators/${encodedAddr}/unbonding_delegations`),
+    fetchCosmosEndpoint(`/cosmos/distribution/v1beta1/delegators/${encodedAddr}/rewards`),
+  ]);
+
+  if (!bankData && !delegationsData && !unbondingData && !rewardsData) {
+    throw new Error('Cosmos Hub API unreachable');
+  }
+
+  let totalUatom = 0n;
+
+  // 1. Liquid bank balance
+  if (bankData?.balances && Array.isArray(bankData.balances)) {
+    const atomEntry = bankData.balances.find((b: { denom: string; amount: string }) => b.denom === 'uatom');
+    if (atomEntry?.amount) {
+      totalUatom += BigInt(atomEntry.amount);
+    }
+  }
+
+  // 2. Active delegations (staked ATOM)
+  if (delegationsData?.delegation_responses && Array.isArray(delegationsData.delegation_responses)) {
+    for (const del of delegationsData.delegation_responses) {
+      if (del.balance?.denom === 'uatom' && del.balance?.amount) {
+        totalUatom += BigInt(del.balance.amount);
+      }
+    }
+  }
+
+  // 3. Unbonding delegations
+  if (unbondingData?.unbonding_responses && Array.isArray(unbondingData.unbonding_responses)) {
+    for (const unb of unbondingData.unbonding_responses) {
+      if (Array.isArray(unb.entries)) {
+        for (const entry of unb.entries) {
+          if (entry.balance) {
+            totalUatom += BigInt(entry.balance);
+          }
+        }
+      }
+    }
+  }
+
+  // 4. Staking rewards
+  if (rewardsData?.total && Array.isArray(rewardsData.total)) {
+    for (const tot of rewardsData.total) {
+      if (tot.denom === 'uatom' && tot.amount) {
+        const intVal = BigInt(Math.floor(parseFloat(tot.amount)));
+        totalUatom += intVal;
+      }
+    }
+  }
+
+  return formatUnits(totalUatom, 6);
+}
+
+/**
+ * Sui Network SUI balance fetcher using public node JSON-RPC.
+ * Includes liquid balance (suix_getBalance) and staked SUI (suix_getStakes: principal + estimated rewards).
  */
 async function fetchSuiBalance(address: string): Promise<string> {
-  const res = await fetch('https://sui-rpc.publicnode.com', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'suix_getBalance',
-      params: [address, '0x2::sui::SUI'],
-      id: 1,
-    }),
-  });
+  const fetchRpc = async (method: string, params: any[]) => {
+    try {
+      const res = await fetch('https://sui-rpc.publicnode.com', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method,
+          params,
+          id: 1,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.error) return null;
+      return data.result;
+    } catch {
+      return null;
+    }
+  };
 
-  if (!res.ok) {
-    throw new Error(`Sui RPC error (${res.status})`);
-  }
-  const data = await res.json();
-  if (data.error) {
-    throw new Error(data.error.message || 'Sui RPC call failed');
+  const [balanceResult, stakesResult] = await Promise.all([
+    fetchRpc('suix_getBalance', [address, '0x2::sui::SUI']),
+    fetchRpc('suix_getStakes', [address]),
+  ]);
+
+  if (balanceResult === null && stakesResult === null) {
+    throw new Error('Sui RPC node unreachable');
   }
 
-  const mist = BigInt(data.result?.totalBalance || '0');
-  return formatUnits(mist, 9);
+  let totalMist = 0n;
+
+  // 1. Liquid SUI balance
+  if (balanceResult?.totalBalance) {
+    totalMist += BigInt(balanceResult.totalBalance);
+  }
+
+  // 2. Staked SUI (principal + accrued rewards)
+  if (Array.isArray(stakesResult)) {
+    for (const pool of stakesResult) {
+      if (Array.isArray(pool.stakes)) {
+        for (const stake of pool.stakes) {
+          if (stake.status !== 'Unstaked') {
+            const principal = BigInt(stake.principal || '0');
+            const reward = BigInt(stake.estimatedReward || '0');
+            totalMist += principal + reward;
+          }
+        }
+      }
+    }
+  }
+
+  return formatUnits(totalMist, 9);
 }
 
 /**

@@ -189,4 +189,23 @@ describe('Live RPC Node Connection Test', () => {
     expect(balances[0].symbol).toBe('BTC');
     expect(parseFloat(balances[0].quantity)).toBeGreaterThanOrEqual(50);
   }, 15000);
+
+  it('includes staked delegations in Cosmos Hub ATOM balance', async () => {
+    const balances = await fetchOnChainBalances('cosmos', 'cosmos1qa6x6sl9lsw9neceqccndwnnnm50ldq82mjqpn');
+    expect(balances.length).toBe(1);
+    expect(balances[0].assetId).toBe('cosmos');
+    expect(balances[0].symbol).toBe('ATOM');
+    // Delegated > 1000 ATOM
+    expect(parseFloat(balances[0].quantity)).toBeGreaterThan(1000);
+  }, 15000);
+
+  it('includes staked objects and rewards in Sui SUI balance', async () => {
+    const balances = await fetchOnChainBalances('sui', '0x8f8ea04f3b751533db8b8da0a40eba1ca8332a92680f058d83b9459d061aaa54');
+    expect(balances.length).toBe(1);
+    expect(balances[0].assetId).toBe('sui');
+    expect(balances[0].symbol).toBe('SUI');
+    // Staked > 100 SUI
+    expect(parseFloat(balances[0].quantity)).toBeGreaterThan(100);
+  }, 15000);
 });
+
