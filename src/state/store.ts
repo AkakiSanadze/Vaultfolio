@@ -30,6 +30,7 @@ import { fetchAssetPrices } from '../core/api';
 import { verifyLicenseKey } from '../core/license';
 
 export interface AppState {
+  isInitialized: boolean;
   hasVault: boolean;
   isUnlocked: boolean;
   isSaving: boolean;
@@ -55,6 +56,7 @@ class StateStore {
   private priceRefreshInterval: number | null = null;
 
   private state: AppState = {
+    isInitialized: false,
     hasVault: false,
     isUnlocked: false,
     isSaving: false,
@@ -144,6 +146,7 @@ class StateStore {
 
     this.state = {
       ...this.state,
+      isInitialized: true,
       hasVault: exists,
       metadata: meta,
       isPro,
@@ -287,6 +290,9 @@ class StateStore {
     this.startTimers();
     this.notify();
     this.refreshPrices();
+
+    // Auto-heal IndexedDB from in-memory record if it was recovered from mirror
+    saveVaultAtomic(meta, record).catch(() => {});
   }
 
   private startTimers(): void {

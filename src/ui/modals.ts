@@ -65,10 +65,12 @@ function setupAddTransactionModal(): void {
   let selectedCustomAsset: CustomAssetMeta | null = null;
   let searchDebounceTimer: any = null;
 
+  const networkSelect = document.getElementById('tx-network') as HTMLSelectElement | null;
+
   // Initialize asset dropdown
   if (assetSelect) {
     const assetOptions = STANDARD_PRIVACY_ASSETS.map(
-      (a) => `<option value="${a.coingeckoId}">${a.name} (${a.symbol})</option>`
+      (a) => `<option value="${a.id}">${a.name} (${a.symbol})${a.network ? ` — ${a.network}` : ''}</option>`
     ).join('');
     assetSelect.innerHTML = assetOptions + `<option value="custom">+ Search & Add Any Coin (Custom Token)...</option>`;
   }
@@ -79,9 +81,11 @@ function setupAddTransactionModal(): void {
     }
   });
 
-  const autofillStandardPrice = async (coingeckoId: string) => {
+  const autofillStandardPrice = async (assetId: string) => {
+    const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId);
+    const coingeckoId = known?.coingeckoId || assetId;
     const state = store.getState();
-    const cachedPrice = state.prices[coingeckoId]?.price;
+    const cachedPrice = state.prices[coingeckoId]?.price || state.prices[assetId]?.price;
     if (cachedPrice && priceInput) {
       priceInput.value = cachedPrice;
     } else {
@@ -93,8 +97,14 @@ function setupAddTransactionModal(): void {
   };
 
   assetSelect?.addEventListener('change', () => {
+    const selectedId = assetSelect.value;
+    const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === selectedId);
+    if (networkSelect && known?.network) {
+      networkSelect.value = known.network;
+    }
+
     if (customContainer) {
-      const isCustom = assetSelect.value === 'custom';
+      const isCustom = selectedId === 'custom';
       customContainer.style.display = isCustom ? 'block' : 'none';
       if (isCustom) {
         customAssetInput?.focus();
@@ -102,7 +112,7 @@ function setupAddTransactionModal(): void {
         selectedCustomAsset = null;
         if (customSelectedDiv) customSelectedDiv.style.display = 'none';
         if (customResultsDiv) customResultsDiv.style.display = 'none';
-        autofillStandardPrice(assetSelect.value);
+        autofillStandardPrice(selectedId);
       }
     }
   });
@@ -258,6 +268,7 @@ function setupAddTransactionModal(): void {
       return;
     }
 
+    const network = (document.getElementById('tx-network') as HTMLSelectElement)?.value || undefined;
     const accountId = (document.getElementById('tx-account') as HTMLSelectElement).value;
     const toAccountId = type === 'transfer' ? (document.getElementById('tx-to-account') as HTMLSelectElement).value : undefined;
     const quantity = (document.getElementById('tx-quantity') as HTMLInputElement).value;
@@ -271,6 +282,7 @@ function setupAddTransactionModal(): void {
       await store.addTransaction({
         type,
         assetId,
+        network,
         accountId,
         toAccountId,
         quantity,
@@ -592,17 +604,22 @@ export function openAddTxModal(defaultAssetId?: string): void {
   const priceInput = document.getElementById('tx-price') as HTMLInputElement;
 
   if (assetSelect) {
+    const networkSelect = document.getElementById('tx-network') as HTMLSelectElement | null;
     const assetOptions = STANDARD_PRIVACY_ASSETS.map(
-      (a) => `<option value="${a.coingeckoId}" ${defaultAssetId === a.coingeckoId ? 'selected' : ''}>${a.name} (${a.symbol})</option>`
+      (a) => `<option value="${a.id}" ${defaultAssetId === a.id || defaultAssetId === a.coingeckoId ? 'selected' : ''}>${a.name} (${a.symbol})${a.network ? ` — ${a.network}` : ''}</option>`
     ).join('');
     assetSelect.innerHTML = assetOptions + `<option value="custom">+ Search & Add Any Coin (Custom Token)...</option>`;
 
     if (customContainer) customContainer.style.display = 'none';
 
     if (defaultAssetId) {
-      if (STANDARD_PRIVACY_ASSETS.some((a) => a.coingeckoId === defaultAssetId)) {
-        assetSelect.value = defaultAssetId;
-        const cachedPrice = state.prices[defaultAssetId]?.price;
+      const matched = STANDARD_PRIVACY_ASSETS.find((a) => a.id === defaultAssetId || a.coingeckoId === defaultAssetId);
+      if (matched) {
+        assetSelect.value = matched.id;
+        if (networkSelect && matched.network) {
+          networkSelect.value = matched.network;
+        }
+        const cachedPrice = state.prices[matched.coingeckoId]?.price || state.prices[matched.id]?.price;
         if (cachedPrice && priceInput) priceInput.value = cachedPrice;
       } else {
         assetSelect.value = 'custom';

@@ -47,6 +47,21 @@
 
           <div class="form-row">
             <div class="form-group">
+              <label class="form-label" for="tx-network">Blockchain / Network (Optional)</label>
+              <select id="tx-network" class="select-modern">
+                <option value="">Default / Native Network</option>
+                <option value="Base">Base (L2)</option>
+                <option value="Ethereum">Ethereum Mainnet</option>
+                <option value="Solana">Solana</option>
+                <option value="Arbitrum">Arbitrum</option>
+                <option value="Polygon">Polygon</option>
+                <option value="Optimism">Optimism</option>
+                <option value="Cosmos">Cosmos</option>
+                <option value="Sui">Sui</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="form-group">
               <label class="form-label" for="tx-account">Source / Holding Account</label>
               <select id="tx-account" class="select-modern" required></select>
             </div>

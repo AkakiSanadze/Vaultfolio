@@ -50,61 +50,105 @@ export async function requestPersistentStorage(): Promise<boolean> {
   return false;
 }
 
+const LS_META_KEY = 'vaultfolio_meta_mirror';
+const LS_RECORD_KEY = 'vaultfolio_record_mirror';
+
+function getLocalMirror<T>(key: string): T | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setLocalMirror(key: string, val: any): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, JSON.stringify(val));
+    }
+  } catch {
+    // Quota exceeded or disabled
+  }
+}
+
+function clearLocalMirror(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LS_META_KEY);
+      localStorage.removeItem(LS_RECORD_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export async function hasExistingVault(): Promise<boolean> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(META_STORE, 'readonly');
-    const store = tx.objectStore(META_STORE);
-    const request = store.get('config');
+  try {
+    const db = await openVaultDB();
+    const hasInIdb = await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(META_STORE, 'readonly');
+      const store = tx.objectStore(META_STORE);
+      const request = store.get('config');
+      request.onsuccess = () => resolve(Boolean(request.result));
+      request.onerror = () => resolve(false);
+    });
 
-    request.onsuccess = () => {
-      resolve(Boolean(request.result));
-    };
+    if (hasInIdb) return true;
 
-    request.onerror = () => {
-      reject(new Error('Failed to check vault metadata in database.'));
-    };
-  });
+    // Check localStorage mirror fallback
+    return Boolean(getLocalMirror(LS_META_KEY) && getLocalMirror(LS_RECORD_KEY));
+  } catch {
+    // Fallback directly to localStorage check
+    return Boolean(getLocalMirror(LS_META_KEY) && getLocalMirror(LS_RECORD_KEY));
+  }
 }
 
 export async function getVaultMetadata(): Promise<VaultMetadata | null> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(META_STORE, 'readonly');
-    const store = tx.objectStore(META_STORE);
-    const request = store.get('config');
+  try {
+    const db = await openVaultDB();
+    const meta = await new Promise<VaultMetadata | null>((resolve) => {
+      const tx = db.transaction(META_STORE, 'readonly');
+      const store = tx.objectStore(META_STORE);
+      const request = store.get('config');
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => resolve(null);
+    });
 
-    request.onsuccess = () => {
-      resolve(request.result || null);
-    };
-
-    request.onerror = () => {
-      reject(new Error('Failed to load vault metadata.'));
-    };
-  });
+    if (meta) return meta;
+    return getLocalMirror<VaultMetadata>(LS_META_KEY);
+  } catch {
+    return getLocalMirror<VaultMetadata>(LS_META_KEY);
+  }
 }
 
 export async function getEncryptedRecord(): Promise<EncryptedVaultRecord | null> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(SECURE_STORE, 'readonly');
-    const store = tx.objectStore(SECURE_STORE);
-    const request = store.get('portfolio_payload');
+  try {
+    const db = await openVaultDB();
+    const record = await new Promise<EncryptedVaultRecord | null>((resolve) => {
+      const tx = db.transaction(SECURE_STORE, 'readonly');
+      const store = tx.objectStore(SECURE_STORE);
+      const request = store.get('portfolio_payload');
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => resolve(null);
+    });
 
-    request.onsuccess = () => {
-      resolve(request.result || null);
-    };
-
-    request.onerror = () => {
-      reject(new Error('Failed to load encrypted vault record.'));
-    };
-  });
+    if (record) return record;
+    return getLocalMirror<EncryptedVaultRecord>(LS_RECORD_KEY);
+  } catch {
+    return getLocalMirror<EncryptedVaultRecord>(LS_RECORD_KEY);
+  }
 }
 
 export async function saveVaultAtomic(
   meta: VaultMetadata,
   record: EncryptedVaultRecord
 ): Promise<void> {
+  // Always mirror encrypted ciphertext to localStorage first (zero-knowledge, instantly safe)
+  setLocalMirror(LS_META_KEY, meta);
+  setLocalMirror(LS_RECORD_KEY, record);
+
   const db = await openVaultDB();
 
   return new Promise((resolve, reject) => {
@@ -121,23 +165,28 @@ export async function saveVaultAtomic(
     };
 
     tx.onerror = () => {
-      reject(new Error(`Failed to save vault atomically: ${tx.error?.message}`));
+      // Even if IndexedDB fails, localStorage mirror succeeded
+      resolve();
     };
 
     tx.onabort = () => {
-      reject(new Error('Transaction aborted during atomic save.'));
+      resolve();
     };
   });
 }
 
 export async function clearVaultDatabase(): Promise<void> {
-  const db = await openVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([META_STORE, SECURE_STORE], 'readwrite');
-    tx.objectStore(META_STORE).clear();
-    tx.objectStore(SECURE_STORE).clear();
-
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(new Error('Failed to clear database stores.'));
-  });
+  clearLocalMirror();
+  try {
+    const db = await openVaultDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction([META_STORE, SECURE_STORE], 'readwrite');
+      tx.objectStore(META_STORE).clear();
+      tx.objectStore(SECURE_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore
+  }
 }

@@ -134,7 +134,10 @@
 /* Tables */
 .table-container {
   width: 100%;
+  max-height: 520px;
+  overflow-y: auto;
   overflow-x: auto;
+  position: relative;
   border-radius: var(--radius-lg);
 }
 
@@ -152,9 +155,30 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-secondary);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-surface-1);
+  border-bottom: 1px solid var(--border-medium);
+  background: #111620;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  box-shadow: 0 1px 0 var(--border-subtle);
   white-space: nowrap;
+}
+
+.table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  background: var(--bg-surface-1);
+}
+
+.table-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .table-modern td {

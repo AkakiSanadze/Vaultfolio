@@ -60,7 +60,14 @@ export function renderAssetsTable(
                 }
               </div>
               <div class="asset-names">
-                <span class="asset-symbol">${asset.symbol}</span>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="asset-symbol">${asset.symbol}</span>
+                  ${
+                    asset.network
+                      ? `<span class="badge-network badge-network-${asset.network.toLowerCase()}">${asset.network}</span>`
+                      : ''
+                  }
+                </div>
                 <span class="asset-title">${asset.name}</span>
               </div>
             </div>

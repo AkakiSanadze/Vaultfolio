@@ -1,6 +1,9 @@
 import { Transaction, Account } from '../core/models';
 import { formatCurrency, formatCrypto } from '../core/decimal';
-import { getAssetSymbol } from '../core/portfolio';
+import { getAssetSymbol, getAssetNetwork } from '../core/portfolio';
+
+const PAGE_SIZE = 25;
+let currentTxPage = 1;
 
 export function renderTransactionsTable(
   container: HTMLElement,
@@ -25,7 +28,16 @@ export function renderTransactionsTable(
     (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
   );
 
-  const rows = sorted
+  const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
+  if (currentTxPage > totalPages) {
+    currentTxPage = Math.max(1, totalPages);
+  }
+
+  const startIdx = (currentTxPage - 1) * PAGE_SIZE;
+  const endIdx = Math.min(startIdx + PAGE_SIZE, sorted.length);
+  const pageItems = sorted.slice(startIdx, endIdx);
+
+  const rows = pageItems
     .map((tx) => {
       const typeBadgeClass =
         tx.type === 'buy'
@@ -55,13 +67,22 @@ export function renderTransactionsTable(
       const accountDesc = toAccountName ? `${fromAccountName} → ${toAccountName}` : fromAccountName;
 
       const totalFiat = (parseFloat(tx.quantity) * parseFloat(tx.unitPrice)).toString();
+      const symbol = getAssetSymbol(tx.assetId);
+      const network = tx.network || getAssetNetwork(tx.assetId);
 
       return `
         <tr>
           <td style="font-size: 0.78rem; color: var(--text-secondary);">${dateStr}</td>
           <td><span class="tx-badge ${typeBadgeClass}">${typeLabel}</span></td>
           <td class="table-cell-num" style="font-weight: 600;">
-            ${formatCrypto(tx.quantity, 8, isMasked)} ${getAssetSymbol(tx.assetId)}
+            <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
+              <span>${formatCrypto(tx.quantity, 8, isMasked)} ${symbol}</span>
+              ${
+                network
+                  ? `<span class="badge-network badge-network-${network.toLowerCase()}">${network}</span>`
+                  : ''
+              }
+            </div>
           </td>
           <td class="table-cell-num">${formatCurrency(tx.unitPrice, currency, isMasked)}</td>
           <td class="table-cell-num" style="font-weight: 600; color: #ffffff;">
@@ -71,7 +92,7 @@ export function renderTransactionsTable(
           <td class="table-cell-num" style="font-size: 0.78rem; color: var(--text-secondary);">
             ${parseFloat(tx.feeAmount) > 0 ? formatCurrency(tx.feeAmount, currency, isMasked) : '—'}
           </td>
-          <td style="font-size: 0.75rem; color: var(--text-muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis;">
+          <td style="font-size: 0.75rem; color: var(--text-muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${tx.notes || ''}">
             ${tx.notes || '—'}
           </td>
           <td style="text-align: right;">
@@ -84,6 +105,28 @@ export function renderTransactionsTable(
     })
     .join('');
 
+  const paginationHtml =
+    totalPages > 1
+      ? `
+    <div class="table-pagination">
+      <span>Showing ${startIdx + 1}–${endIdx} of ${sorted.length} transactions</span>
+      <div class="table-pagination-controls">
+        <button id="btn-tx-prev" class="btn btn-secondary btn-sm" ${currentTxPage === 1 ? 'disabled' : ''}>
+          ← Previous
+        </button>
+        <span style="font-weight: 600; padding: 0 4px;">Page ${currentTxPage} of ${totalPages}</span>
+        <button id="btn-tx-next" class="btn btn-secondary btn-sm" ${currentTxPage === totalPages ? 'disabled' : ''}>
+          Next →
+        </button>
+      </div>
+    </div>
+  `
+      : `
+    <div class="table-pagination">
+      <span>Showing ${sorted.length} transaction${sorted.length === 1 ? '' : 's'}</span>
+    </div>
+  `;
+
   container.innerHTML = `
     <div class="table-container">
       <table class="table-modern">
@@ -91,11 +134,11 @@ export function renderTransactionsTable(
           <tr>
             <th>Date</th>
             <th>Type</th>
-            <th>Amount</th>
-            <th>Price</th>
-            <th>Total Value</th>
+            <th style="text-align: right;">Amount & Network</th>
+            <th style="text-align: right;">Price</th>
+            <th style="text-align: right;">Total Value</th>
             <th>Account</th>
-            <th>Fee</th>
+            <th style="text-align: right;">Fee</th>
             <th>Notes</th>
             <th style="text-align: right;">Delete</th>
           </tr>
@@ -105,8 +148,10 @@ export function renderTransactionsTable(
         </tbody>
       </table>
     </div>
+    ${paginationHtml}
   `;
 
+  // Attach delete listeners
   container.querySelectorAll('.btn-delete-tx').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       const id = (e.currentTarget as HTMLElement).dataset.id;
@@ -114,5 +159,20 @@ export function renderTransactionsTable(
         onDeleteTx(id);
       }
     });
+  });
+
+  // Attach pagination listeners
+  container.querySelector('#btn-tx-prev')?.addEventListener('click', () => {
+    if (currentTxPage > 1) {
+      currentTxPage--;
+      renderTransactionsTable(container, transactions, accounts, currency, isMasked, onDeleteTx);
+    }
+  });
+
+  container.querySelector('#btn-tx-next')?.addEventListener('click', () => {
+    if (currentTxPage < totalPages) {
+      currentTxPage++;
+      renderTransactionsTable(container, transactions, accounts, currency, isMasked, onDeleteTx);
+    }
   });
 }

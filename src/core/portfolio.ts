@@ -147,7 +147,7 @@ export function calculatePortfolioSummary(
     // 24h change value: totalValue * (change24h / 100)
     const change24hValue = mul(totalValue, div(change24h, 100));
 
-    // Resolve name, symbol, and iconUrl
+    // Resolve name, symbol, iconUrl, and network
     const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
     const alias = COMMON_ASSET_ALIASES[lower] || COMMON_ASSET_ALIASES[known?.coingeckoId || ''];
     const custom = vault.customAssets?.[assetId] || vault.customAssets?.[lower] || (alias ? vault.customAssets?.[alias.id] : undefined);
@@ -155,6 +155,7 @@ export function calculatePortfolioSummary(
     const symbol = known?.symbol || alias?.symbol || custom?.symbol || assetId.toUpperCase();
     const name = known?.name || alias?.name || custom?.name || (assetId.charAt(0).toUpperCase() + assetId.slice(1));
     const iconUrl = known?.iconUrl || alias?.iconUrl || custom?.iconUrl;
+    const network = known?.network || alias?.network || custom?.network;
 
     const accountsBreakdown = accounts
       .map((acc) => ({
@@ -169,6 +170,7 @@ export function calculatePortfolioSummary(
       symbol,
       name,
       iconUrl,
+      network,
       totalQuantity: totalQty.toString(),
       currentPrice: currentPrice.toString(),
       totalValue: totalValue.toString(),
@@ -239,4 +241,13 @@ export function getAssetSymbol(assetId: string): string {
   const alias = COMMON_ASSET_ALIASES[lower];
   if (alias) return alias.symbol;
   return assetId.toUpperCase();
+}
+
+export function getAssetNetwork(assetId: string): string | undefined {
+  const lower = assetId.toLowerCase();
+  const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
+  if (known?.network) return known.network;
+  const alias = COMMON_ASSET_ALIASES[lower];
+  if (alias?.network) return alias.network;
+  return undefined;
 }

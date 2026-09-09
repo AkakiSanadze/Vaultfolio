@@ -311,10 +311,53 @@ html, body {
   gap: 20px;
 }
 
+.dashboard-grid > div {
+  min-width: 0;
+}
+
 @media (max-width: 1100px) {
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Network Badges */
+.badge-network {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.badge-network-base {
+  background: rgba(0, 82, 255, 0.16);
+  color: #4da2ff;
+  border: 1px solid rgba(0, 82, 255, 0.4);
+}
+
+.badge-network-ethereum {
+  background: rgba(98, 126, 234, 0.16);
+  color: #a4b3f5;
+  border: 1px solid rgba(98, 126, 234, 0.4);
+}
+
+.badge-network-solana {
+  background: rgba(20, 241, 149, 0.15);
+  color: #14f195;
+  border: 1px solid rgba(20, 241, 149, 0.35);
+}
+
+.badge-network-generic {
+  background: var(--bg-surface-3);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
 }
 
 /* Privacy Masking */

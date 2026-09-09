@@ -18,6 +18,8 @@ const COLOR_PALETTE: Record<string, string> = {
   diem: '#F5AC37',
   'usd-coin': '#2775CA',
   usdc: '#2775CA',
+  'ethereum-base': '#0052FF',
+  'usd-coin-base': '#0052FF',
   tether: '#26A17B',
   usdt: '#26A17B',
   usd: '#238636',

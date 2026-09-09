@@ -16,15 +16,22 @@ setupModals();
 
 // Reactive render cycle
 let previousUnlockedState: boolean | null = null;
+let previousHasVaultState: boolean | null = null;
 
 store.subscribe((state: AppState) => {
+  if (!state.isInitialized) {
+    return;
+  }
+
   if (!state.isUnlocked) {
-    if (previousUnlockedState !== false) {
+    if (previousUnlockedState !== false || previousHasVaultState !== state.hasVault) {
       previousUnlockedState = false;
+      previousHasVaultState = state.hasVault;
       renderLockscreen(app);
     }
   } else {
     previousUnlockedState = true;
+    previousHasVaultState = state.hasVault;
     renderDashboard(app, state);
   }
 });
