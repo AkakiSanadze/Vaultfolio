@@ -207,5 +207,23 @@ describe('Live RPC Node Connection Test', () => {
     // Staked > 100 SUI
     expect(parseFloat(balances[0].quantity)).toBeGreaterThan(100);
   }, 15000);
+
+  it('includes staked sVVV and pending rewards in Base VVV balance', async () => {
+    // 0xD02EEF6CfF9cf07D1af73bC2a6edB5AB36A0869d is a top staker of Venice Token
+    const balances = await fetchOnChainBalances('base', '0xD02EEF6CfF9cf07D1af73bC2a6edB5AB36A0869d');
+    const vvv = balances.find((b) => b.assetId === 'venice-token');
+    expect(vvv).toBeDefined();
+    expect(vvv?.symbol).toBe('VVV');
+    expect(parseFloat(vvv?.quantity || '0')).toBeGreaterThan(1000000);
+  }, 20000);
+
+  it('accurately identifies DIEM holders on Base', async () => {
+    // 0xbB345D35450BF9Ee76F3D2cE214E8e7AC5e1071d holds DIEM
+    const balances = await fetchOnChainBalances('base', '0xbB345D35450BF9Ee76F3D2cE214E8e7AC5e1071d');
+    const diem = balances.find((b) => b.assetId === 'diem');
+    expect(diem).toBeDefined();
+    expect(diem?.symbol).toBe('DIEM');
+    expect(parseFloat(diem?.quantity || '0')).toBeGreaterThan(100);
+  }, 20000);
 });
 

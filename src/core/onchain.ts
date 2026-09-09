@@ -355,11 +355,53 @@ export const BASE_ERC20_TOKENS: BaseTokenDef[] = [
   { id: 'link', symbol: 'LINK', name: 'Chainlink', address: '0x88Fb150BDc53A65fe94Dea0c9BA0a6dAf8C6e196', decimals: 18, coingeckoId: 'chainlink', iconUrl: 'https://coin-images.coingecko.com/coins/images/877/thumb/chainlink-new-logo.png' },
   { id: 'snx', symbol: 'SNX', name: 'Synthetix', address: '0x22e6966B799c4D5B13BE962E1D117b56327FDa66', decimals: 18, coingeckoId: 'havven', iconUrl: 'https://coin-images.coingecko.com/coins/images/3406/thumb/SNX.png' },
   { id: 'uni', symbol: 'UNI', name: 'Uniswap', address: '0x6fC97034870c5ff4fDce70A06Bbe346Eb9dD1743', decimals: 18, coingeckoId: 'uniswap', iconUrl: 'https://coin-images.coingecko.com/coins/images/12504/thumb/uniswap-uni.png' },
-  { id: 'pepe', symbol: 'PEPE', name: 'Pepe', address: '0x5282143FddD3035D5BC67Ef065F66Ca901158652', decimals: 18, coingeckoId: 'pepe', iconUrl: 'https://coin-images.coingecko.com/coins/images/29850/thumb/pepe-token.jpeg' }
+  { id: 'pepe', symbol: 'PEPE', name: 'Pepe', address: '0x5282143FddD3035D5BC67Ef065F66Ca901158652', decimals: 18, coingeckoId: 'pepe', iconUrl: 'https://coin-images.coingecko.com/coins/images/29850/thumb/pepe-token.jpeg' },
+  { id: 'venice-token', symbol: 'VVV', name: 'Venice Token', address: '0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf', decimals: 18, coingeckoId: 'venice-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/54023/thumb/VVV_Token_Transparent.png' },
+  { id: 'diem', symbol: 'DIEM', name: 'Diem', address: '0xF4d97F2da56e8c3098f3a8D538DB630A2606a024', decimals: 18, coingeckoId: 'diem', iconUrl: 'https://coin-images.coingecko.com/coins/images/68436/thumb/DIEM_SeaMid_-_200px.png' }
+];
+
+export const VENICE_TOKEN_ADDR = '0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf';
+export const VENICE_STAKING_ADDR = '0x321b7ff75154472B18EDb199033fF4D116F340Ff';
+export const DIEM_TOKEN_ADDR = '0xF4d97F2da56e8c3098f3a8D538DB630A2606a024';
+export const SDIEM_TOKEN_ADDR = '0x8065228a8156590A8BFca30678394e9db91f80Ee';
+export const CSDIEM_TOKEN_ADDR = '0x78B8726929911044748374178CB2D417A54319e5';
+
+export const BASE_RPC_ENDPOINTS = [
+  'https://mainnet.base.org',
+  'https://base-rpc.publicnode.com',
+  'https://1rpc.io/base',
 ];
 
 /**
- * Helper to query multiple Base ERC-20 token balances in batches of 10
+ * Robust JSON-RPC caller with automatic fallback across multiple Base RPC nodes
+ */
+export async function callBaseRpc(payload: any): Promise<any> {
+  for (const ep of BASE_RPC_ENDPOINTS) {
+    try {
+      const res = await fetch(ep, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && data.some((d) => d?.error && (d.error.code === -32016 || d.error.code === 429))) {
+        continue;
+      }
+      if (data && !Array.isArray(data) && data.error && (data.error.code === -32016 || data.error.code === 429)) {
+        continue;
+      }
+      return data;
+    } catch {
+      // try next RPC
+    }
+  }
+  return null;
+}
+
+/**
+ * Helper to query multiple Base ERC-20 token balances in batches of 10,
+ * and seamlessly aggregates Venice (VVV) and Diem (DIEM) staked positions & rewards.
  */
 async function fetchBaseTokens(
   address: string,
@@ -371,9 +413,15 @@ async function fetchBaseTokens(
   const allTokens = [...BASE_ERC20_TOKENS];
   const existingAddrs = new Set(allTokens.map((t) => t.address.toLowerCase()));
 
+  const knownStakingAddrs = new Set([
+    VENICE_STAKING_ADDR.toLowerCase(),
+    SDIEM_TOKEN_ADDR.toLowerCase(),
+    CSDIEM_TOKEN_ADDR.toLowerCase(),
+  ]);
+
   for (const contract of extraContracts) {
     const norm = contract.toLowerCase().trim();
-    if (/^0x[a-f0-9]{40}$/.test(norm) && !existingAddrs.has(norm)) {
+    if (/^0x[a-f0-9]{40}$/.test(norm) && !existingAddrs.has(norm) && !knownStakingAddrs.has(norm)) {
       existingAddrs.add(norm);
       allTokens.push({
         id: `custom-${norm.slice(2, 10)}`,
@@ -387,6 +435,7 @@ async function fetchBaseTokens(
   }
 
   const results: OnChainBalanceResult[] = [];
+  const rawTokenUnits = new Map<string, bigint>();
   const chunkSize = 10; // Base RPC enforces maximum 10 calls in 1 batch
 
   for (let i = 0; i < allTokens.length; i += chunkSize) {
@@ -399,14 +448,7 @@ async function fetchBaseTokens(
     }));
 
     try {
-      const res = await fetch('https://mainnet.base.org', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) continue;
-      const batchRes = await res.json();
+      const batchRes = await callBaseRpc(payload);
       if (!Array.isArray(batchRes)) continue;
 
       for (const item of batchRes) {
@@ -416,6 +458,7 @@ async function fetchBaseTokens(
           if (rawUnits > 0n) {
             const token = allTokens[item.id];
             if (token) {
+              rawTokenUnits.set(token.id, rawUnits);
               const formatted = formatUnits(rawUnits, token.decimals);
               if (parseFloat(formatted) > 0) {
                 results.push({
@@ -437,6 +480,132 @@ async function fetchBaseTokens(
     } catch {
       // non-fatal batch failure
     }
+  }
+
+  // 2. Query Venice (VVV) & Diem (DIEM) Staking positions and rewards
+  try {
+    const stakingPayload = [
+      { jsonrpc: '2.0', id: 1001, method: 'eth_call', params: [{ to: VENICE_STAKING_ADDR, data: `0x70a08231${cleanAddr}` }, 'latest'] }, // sVVV balance
+      { jsonrpc: '2.0', id: 1002, method: 'eth_call', params: [{ to: VENICE_STAKING_ADDR, data: `0x31d7a262${cleanAddr}` }, 'latest'] }, // pending VVV rewards
+      { jsonrpc: '2.0', id: 1003, method: 'eth_call', params: [{ to: SDIEM_TOKEN_ADDR, data: `0x70a08231${cleanAddr}` }, 'latest'] }, // sDIEM balance
+      { jsonrpc: '2.0', id: 1004, method: 'eth_call', params: [{ to: SDIEM_TOKEN_ADDR, data: `0x008cc262${cleanAddr}` }, 'latest'] }, // sDIEM USDC rewards
+      { jsonrpc: '2.0', id: 1005, method: 'eth_call', params: [{ to: CSDIEM_TOKEN_ADDR, data: `0x70a08231${cleanAddr}` }, 'latest'] }, // csDIEM balance
+    ];
+
+    const stakingRes = await callBaseRpc(stakingPayload);
+    const getVal = (id: number): bigint => {
+      const item = Array.isArray(stakingRes) ? stakingRes.find((d: any) => d?.id === id) : null;
+      if (!item || !item.result || item.result === '0x' || item.result === '0x0') return 0n;
+      try {
+        return BigInt(item.result);
+      } catch {
+        return 0n;
+      }
+    };
+
+    const sVvvUnits = getVal(1001);
+    const vvvRewardsUnits = getVal(1002);
+    const sDiemUnits = getVal(1003);
+    const sDiemUsdcRewardsUnits = getVal(1004);
+    const csDiemUnits = getVal(1005);
+
+    // If user holds csDIEM, convert shares to equivalent sDIEM (DIEM)
+    let csDiemInSdiemUnits = 0n;
+    if (csDiemUnits > 0n) {
+      try {
+        const convertPayload = {
+          jsonrpc: '2.0',
+          id: 1006,
+          method: 'eth_call',
+          params: [
+            {
+              to: CSDIEM_TOKEN_ADDR,
+              data: `0x07a2d13a${csDiemUnits.toString(16).padStart(64, '0')}`,
+            },
+            'latest',
+          ],
+        };
+        const convertRes = await callBaseRpc(convertPayload);
+        if (convertRes?.result && convertRes.result !== '0x') {
+          csDiemInSdiemUnits = BigInt(convertRes.result);
+        } else {
+          // csDIEM has 24 decimals, sDIEM has 18 decimals -> roughly divide by 10^6
+          csDiemInSdiemUnits = csDiemUnits / 1000000n;
+        }
+      } catch {
+        csDiemInSdiemUnits = csDiemUnits / 1000000n;
+      }
+    }
+
+    // A. Aggregate VVV (Liquid + Staked sVVV + Accrued VVV Rewards)
+    const totalStakedVvv = sVvvUnits + vvvRewardsUnits;
+    if (totalStakedVvv > 0n) {
+      const liquidVvvUnits = rawTokenUnits.get('venice-token') || 0n;
+      const finalVvvUnits = liquidVvvUnits + totalStakedVvv;
+      const formattedVvv = formatUnits(finalVvvUnits, 18);
+
+      const existingVvv = results.find((r) => r.assetId === 'venice-token');
+      if (existingVvv) {
+        existingVvv.quantity = formattedVvv;
+      } else {
+        results.push({
+          assetId: 'venice-token',
+          symbol: 'VVV',
+          name: 'Venice Token',
+          quantity: formattedVvv,
+          network: 'Base',
+          coingeckoId: 'venice-token',
+          iconUrl: 'https://coin-images.coingecko.com/coins/images/54023/thumb/VVV_Token_Transparent.png',
+        });
+      }
+    }
+
+    // B. Aggregate DIEM (Liquid + Staked sDIEM + csDIEM)
+    const totalStakedDiem = sDiemUnits + csDiemInSdiemUnits;
+    if (totalStakedDiem > 0n) {
+      const liquidDiemUnits = rawTokenUnits.get('diem') || 0n;
+      const finalDiemUnits = liquidDiemUnits + totalStakedDiem;
+      const formattedDiem = formatUnits(finalDiemUnits, 18);
+
+      const existingDiem = results.find((r) => r.assetId === 'diem');
+      if (existingDiem) {
+        existingDiem.quantity = formattedDiem;
+      } else {
+        results.push({
+          assetId: 'diem',
+          symbol: 'DIEM',
+          name: 'Diem',
+          quantity: formattedDiem,
+          network: 'Base',
+          coingeckoId: 'diem',
+          iconUrl: 'https://coin-images.coingecko.com/coins/images/68436/thumb/DIEM_SeaMid_-_200px.png',
+        });
+      }
+    }
+
+    // C. Add sDIEM accrued rewards (denominated in USDC, 6 decimals)
+    if (sDiemUsdcRewardsUnits > 0n) {
+      const liquidUsdcUnits = rawTokenUnits.get('usd-coin-base') || 0n;
+      const finalUsdcUnits = liquidUsdcUnits + sDiemUsdcRewardsUnits;
+      const formattedUsdc = formatUnits(finalUsdcUnits, 6);
+
+      const existingUsdc = results.find((r) => r.assetId === 'usd-coin-base');
+      if (existingUsdc) {
+        existingUsdc.quantity = formattedUsdc;
+      } else {
+        results.push({
+          assetId: 'usd-coin-base',
+          symbol: 'USDC',
+          name: 'USD Coin (Base)',
+          quantity: formattedUsdc,
+          network: 'Base',
+          coingeckoId: 'usd-coin',
+          iconUrl: 'https://coin-images.coingecko.com/asset_platforms/images/131/thumb/base.png',
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to query Venice and Diem staking positions', err);
   }
 
   return results;
@@ -641,7 +810,15 @@ export async function fetchOnChainBalances(
     }
 
     case 'base': {
-      const ethQty = await fetchEvmNativeBalance('https://mainnet.base.org', cleanAddr);
+      let ethQty = '0';
+      for (const ep of BASE_RPC_ENDPOINTS) {
+        try {
+          ethQty = await fetchEvmNativeBalance(ep, cleanAddr);
+          break;
+        } catch {
+          // try fallback RPC
+        }
+      }
       results.push({
         assetId: 'ethereum-base',
         symbol: 'ETH',
