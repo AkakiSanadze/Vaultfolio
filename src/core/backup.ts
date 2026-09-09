@@ -50,7 +50,10 @@ export function downloadBackupFile(backup: VaultBackupFile): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Defer revoking blob URL to give browser download manager time to persist file to disk
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 10_000);
 }
 
 export interface BackupPreview {
