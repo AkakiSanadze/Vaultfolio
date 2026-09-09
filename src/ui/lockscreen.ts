@@ -26,6 +26,7 @@ export function renderLockscreen(container: HTMLElement): void {
         <div id="lockscreen-error" class="error-banner" style="display: none;"></div>
 
         <form id="lockscreen-form" class="lockscreen-form">
+          <input type="text" name="username" value="master-vault" autocomplete="username" style="display:none;" aria-hidden="true" tabindex="-1" />
           <div class="form-group">
             <label class="form-label" for="vault-password">Master Password</label>
             <input 
@@ -34,7 +35,7 @@ export function renderLockscreen(container: HTMLElement): void {
               class="input-text" 
               placeholder="${isSetup ? 'Choose a strong master password' : 'Enter master password'}" 
               required 
-              autocomplete="current-password"
+              autocomplete="${isSetup ? 'new-password' : 'current-password'}"
               autofocus
             />
             ${

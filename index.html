@@ -7,6 +7,8 @@
   <meta name="description" content="Vaultfolio - Confidential Local-First Crypto Tracker with Zero-Knowledge Client-Side Encryption" />
   <meta name="theme-color" content="#080b0f" />
   <title>Vaultfolio — Confidential Crypto Tracker</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="alternate icon" href="/favicon.ico" />
   <link rel="stylesheet" href="/src/styles/main.css" />
   <link rel="stylesheet" href="/src/styles/components.css" />
 </head>
@@ -152,27 +154,30 @@
             Safely verify and restore an existing backup file. The backup is decrypted in memory first to check data integrity before writing to IndexedDB.
           </p>
 
-          <div class="form-group">
-            <label class="form-label" for="backup-file-input">Select .vault File</label>
-            <input type="file" id="backup-file-input" accept=".vault,.json" class="input-text" />
-          </div>
+          <form id="form-restore-backup" style="display: flex; flex-direction: column; gap: 12px;">
+            <input type="text" name="username" value="vault-backup" autocomplete="username" style="display:none;" aria-hidden="true" tabindex="-1" />
+            <div class="form-group">
+              <label class="form-label" for="backup-file-input">Select .vault File</label>
+              <input type="file" id="backup-file-input" accept=".vault,.json" class="input-text" />
+            </div>
 
-          <div class="form-group">
-            <label class="form-label" for="backup-file-password">Master Password for File</label>
-            <input type="password" id="backup-file-password" class="input-text" placeholder="Enter password for this backup file" />
-          </div>
+            <div class="form-group">
+              <label class="form-label" for="backup-file-password">Master Password for File</label>
+              <input type="password" id="backup-file-password" class="input-text" placeholder="Enter password for this backup file" autocomplete="current-password" />
+            </div>
 
-          <div id="backup-error-box" class="error-banner" style="display: none;"></div>
-          <div id="backup-preview-box" style="display: none;"></div>
+            <div id="backup-error-box" class="error-banner" style="display: none;"></div>
+            <div id="backup-preview-box" style="display: none;"></div>
 
-          <div style="display: flex; gap: 8px;">
-            <button type="button" id="btn-preview-backup" class="btn btn-secondary btn-sm">
-              Inspect & Verify Backup
-            </button>
-            <button type="button" id="btn-confirm-restore" class="btn btn-accent btn-sm" style="display: none;">
-              Confirm & Restore Vault
-            </button>
-          </div>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" id="btn-preview-backup" class="btn btn-secondary btn-sm">
+                Inspect & Verify Backup
+              </button>
+              <button type="button" id="btn-confirm-restore" class="btn btn-accent btn-sm" style="display: none;">
+                Confirm & Restore Vault
+              </button>
+            </div>
+          </form>
         </div>
       </div>
       <div class="modal-footer">
@@ -219,16 +224,17 @@
 
         <!-- Change Password Section -->
         <form id="form-change-password" style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <input type="text" name="username" value="master-vault" autocomplete="username" style="display:none;" aria-hidden="true" tabindex="-1" />
           <h3 style="font-size: 0.85rem; font-weight: 600; color: #ffffff;">Change Master Password</h3>
           <p style="font-size: 0.75rem; color: var(--text-secondary);">
             Re-encrypts your current vault with a fresh random salt and 600,000 PBKDF2 iterations.
           </p>
           <div class="form-row">
             <div class="form-group">
-              <input type="password" id="setting-new-password" class="input-text" placeholder="New master password (min 8 chars)" />
+              <input type="password" id="setting-new-password" class="input-text" placeholder="New master password (min 8 chars)" autocomplete="new-password" />
             </div>
             <div class="form-group">
-              <input type="password" id="setting-confirm-password" class="input-text" placeholder="Confirm new password" />
+              <input type="password" id="setting-confirm-password" class="input-text" placeholder="Confirm new password" autocomplete="new-password" />
             </div>
           </div>
           <div id="pw-change-msg" style="font-size: 0.8rem;"></div>
