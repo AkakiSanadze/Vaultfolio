@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vaultfolio — Admin License Portal</title>
+  <style>
+    :root {
+      --bg: #080b0f;
+      --surface: #10141d;
+      --surface-2: #161c26;
+      --surface-hover: #1f2735;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-focus: #58a6ff;
+      --text: #f0f6fc;
+      --text-muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #238636;
+      --green-light: #3fb950;
+      --red: #da3633;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: radial-gradient(circle at 50% 0%, #151d2a 0%, var(--bg) 75%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 540px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .logo-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #1e2634 0%, #10141d 100%);
+      border: 1px solid rgba(88, 166, 255, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent);
+      box-shadow: 0 0 16px rgba(88, 166, 255, 0.15);
+    }
+
+    .title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .input, .select {
+      width: 100%;
+      background: #080b0f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      color: var(--text);
+      outline: none;
+      transition: border-color 150ms;
+      font-family: inherit;
+    }
+
+    .input:focus, .select:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 1px var(--border-focus);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 150ms ease;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #238636 0%, #2ea043 100%);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(46, 160, 67, 0.3);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+
+    .btn-copy {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      font-size: 0.8rem;
+    }
+
+    .btn-copy:hover {
+      background: var(--surface-hover);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-copy.copied {
+      background: var(--green);
+      color: #ffffff;
+      border-color: var(--green);
+    }
+
+    .result-box {
+      display: none;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      flex-direction: column;
+      gap: 12px;
+      animation: fadeIn 200ms ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+    }
+
+    .token-preview {
+      width: 100%;
+      height: 90px;
+      background: #080b0f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
+      color: #7ee787;
+      word-break: break-all;
+      resize: none;
+      outline: none;
+    }
+
+    .error-box {
+      display: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(218, 54, 51, 0.15);
+      border: 1px solid rgba(218, 54, 51, 0.3);
+      color: #ff7b72;
+      font-size: 0.8rem;
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+
+    .footer-links a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="header">
+      <div class="logo-icon">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+      </div>
+      <div>
+        <h1 class="title">Vaultfolio Admin Service</h1>
+        <p class="subtitle">Online Pro License Generator Service</p>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="label" for="admin-secret">Admin Secret Passcode</label>
+      <input type="password" id="admin-secret" class="input" placeholder="Enter admin passcode" value="vaultfolio2026" required />
+    </div>
+
+    <div class="form-group">
+      <label class="label" for="plan-select">Plan</label>
+      <select id="plan-select" class="select">
+        <option value="lifetime_pro">Lifetime Pro (Unlimited)</option>
+      </select>
+    </div>
+
+    <div id="error-box" class="error-box"></div>
+
+    <button type="button" id="btn-generate" class="btn btn-primary">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+      </svg>
+      Generate License Key
+    </button>
+
+    <div id="result-box" class="result-box">
+      <div class="meta-row">
+        <span style="color: var(--text-muted);">License ID:</span>
+        <strong id="license-id-text" style="color: #ffffff; font-family: monospace;">VF-XXXX-XXXX</strong>
+      </div>
+      <div class="meta-row">
+        <span style="color: var(--text-muted);">Issued Date:</span>
+        <span id="issued-date-text" style="color: #ffffff;">2026-09-09</span>
+      </div>
+
+      <div class="form-group">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <label class="label">Base64 Token (Send to Customer)</label>
+          <button type="button" id="btn-copy" class="btn btn-copy">
+            📋 Copy Token
+          </button>
+        </div>
+        <textarea id="token-output" class="token-preview" readonly></textarea>
+      </div>
+    </div>
+
+    <div class="footer-links">
+      <span>Vaultfolio Cloud Service</span>
+      <a href="/" target="_blank">Open App ↗</a>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('btn-generate').addEventListener('click', async () => {
+      const secret = document.getElementById('admin-secret').value.trim();
+      const plan = document.getElementById('plan-select').value;
+      const errorBox = document.getElementById('error-box');
+      const resultBox = document.getElementById('result-box');
+      const btn = document.getElementById('btn-generate');
+
+      errorBox.style.display = 'none';
+
+      if (!secret) {
+        errorBox.textContent = 'Please enter admin passcode.';
+        errorBox.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Generating...';
+
+      try {
+        const res = await fetch('/api/generate-license', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Admin-Secret': secret,
+          },
+          body: JSON.stringify({ plan, secret }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok || data.error) {
+          throw new Error(data.error || 'Failed to generate license.');
+        }
+
+        document.getElementById('license-id-text').textContent = data.licenseId;
+        document.getElementById('issued-date-text').textContent = data.issuedAt;
+        document.getElementById('token-output').value = data.base64Token;
+        resultBox.style.display = 'flex';
+
+        const copyBtn = document.getElementById('btn-copy');
+        copyBtn.textContent = '📋 Copy Token';
+        copyBtn.classList.remove('copied');
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          Generate License Key
+        `;
+      }
+    });
+
+    document.getElementById('btn-copy').addEventListener('click', () => {
+      const tokenInput = document.getElementById('token-output');
+      tokenInput.select();
+      navigator.clipboard.writeText(tokenInput.value).then(() => {
+        const copyBtn = document.getElementById('btn-copy');
+        copyBtn.textContent = '✓ Copied!';
+        copyBtn.classList.add('copied');
+        setTimeout(() => {
+          copyBtn.textContent = '📋 Copy Token';
+          copyBtn.classList.remove('copied');
+        }, 2000);
+      });
+    });
+  </script>
+</body>
+</html>
