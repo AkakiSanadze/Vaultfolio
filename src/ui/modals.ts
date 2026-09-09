@@ -4,12 +4,41 @@ import { createBackupPayload, downloadBackupFile, validateAndPreviewBackup, rest
 import { getVaultMetadata, getEncryptedRecord, clearVaultDatabase } from '../core/db';
 
 export function setupModals(): void {
+  setupUniversalDialogHandlers();
   setupAddTransactionModal();
   setupAccountsModal();
   setupBackupModal();
   setupSettingsModal();
   setupLicenseModal();
   setupManualPriceModal();
+}
+
+/**
+ * Universal handlers for all modal dialogs:
+ * 1. Closes dialog on any [data-close-dialog] click (replacing inline onclick blocked by CSP).
+ * 2. Closes dialog on backdrop click (clicking outside modal-content).
+ * 3. Supports Escape key closing.
+ */
+function setupUniversalDialogHandlers(): void {
+  document.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const closeBtn = target.closest('[data-close-dialog]');
+    if (closeBtn) {
+      const dialog = closeBtn.closest('dialog') as HTMLDialogElement | null;
+      if (dialog && typeof dialog.close === 'function') {
+        dialog.close();
+      }
+    }
+  });
+
+  document.querySelectorAll<HTMLDialogElement>('dialog.modal-dialog').forEach((dialog) => {
+    dialog.addEventListener('click', (e) => {
+      // If clicking directly on the dialog element (the backdrop), close it
+      if (e.target === dialog) {
+        dialog.close();
+      }
+    });
+  });
 }
 
 function setupAddTransactionModal(): void {
@@ -21,6 +50,14 @@ function setupAddTransactionModal(): void {
   const toAccountGroup = document.getElementById('group-to-account') as HTMLElement;
   const assetSelect = document.getElementById('tx-asset') as HTMLSelectElement;
   const customAssetInput = document.getElementById('tx-custom-asset') as HTMLInputElement;
+
+  // Initialize asset dropdown
+  if (assetSelect) {
+    const assetOptions = STANDARD_PRIVACY_ASSETS.map(
+      (a) => `<option value="${a.coingeckoId}">${a.name} (${a.symbol})</option>`
+    ).join('');
+    assetSelect.innerHTML = assetOptions + `<option value="custom">+ Custom CoinGecko ID...</option>`;
+  }
 
   typeSelect?.addEventListener('change', () => {
     if (toAccountGroup) {
@@ -45,7 +82,10 @@ function setupAddTransactionModal(): void {
     if (assetId === 'custom') {
       assetId = customAssetInput.value.trim().toLowerCase();
     }
-    if (!assetId) return;
+    if (!assetId) {
+      alert('Please choose or enter a valid asset ID.');
+      return;
+    }
 
     const accountId = (document.getElementById('tx-account') as HTMLSelectElement).value;
     const toAccountId = type === 'transfer' ? (document.getElementById('tx-to-account') as HTMLSelectElement).value : undefined;
@@ -56,22 +96,26 @@ function setupAddTransactionModal(): void {
     const occurredAt = occurredAtVal ? new Date(occurredAtVal).toISOString() : new Date().toISOString();
     const notes = (document.getElementById('tx-notes') as HTMLInputElement).value.trim();
 
-    await store.addTransaction({
-      type,
-      assetId,
-      accountId,
-      toAccountId,
-      quantity,
-      unitPrice,
-      quoteCurrency: state.vault.settings.currency,
-      feeAmount,
-      feeAssetId: state.vault.settings.currency,
-      occurredAt,
-      notes: notes || undefined,
-    });
+    try {
+      await store.addTransaction({
+        type,
+        assetId,
+        accountId,
+        toAccountId,
+        quantity,
+        unitPrice,
+        quoteCurrency: state.vault.settings.currency,
+        feeAmount,
+        feeAssetId: state.vault.settings.currency,
+        occurredAt,
+        notes: notes || undefined,
+      });
 
-    form.reset();
-    dialog.close();
+      form.reset();
+      dialog.close();
+    } catch (err) {
+      alert(`Failed to save transaction: ${(err as Error).message}`);
+    }
   });
 }
 
@@ -88,14 +132,18 @@ function setupAccountsModal(): void {
 
     if (!nameInput.value.trim()) return;
 
-    await store.addAccount({
-      name: nameInput.value.trim(),
-      type: typeSelect.value as AccountType,
-      notes: notesInput.value.trim() || undefined,
-    });
+    try {
+      await store.addAccount({
+        name: nameInput.value.trim(),
+        type: typeSelect.value as AccountType,
+        notes: notesInput.value.trim() || undefined,
+      });
 
-    form.reset();
-    populateAccountsList();
+      form.reset();
+      populateAccountsList();
+    } catch (err) {
+      alert(`Failed to add account: ${(err as Error).message}`);
+    }
   });
 }
 
@@ -169,6 +217,9 @@ function setupBackupModal(): void {
       return;
     }
 
+    previewBtn.setAttribute('disabled', 'true');
+    previewBtn.textContent = 'Verifying...';
+
     try {
       const text = await file.text();
       const preview = await validateAndPreviewBackup(text, password);
@@ -195,6 +246,9 @@ function setupBackupModal(): void {
         errorContainer.textContent = (err as Error).message;
         errorContainer.style.display = 'block';
       }
+    } finally {
+      previewBtn.removeAttribute('disabled');
+      previewBtn.textContent = 'Inspect & Verify Backup';
     }
   });
 
@@ -206,7 +260,7 @@ function setupBackupModal(): void {
 
     try {
       await restoreBackup(verifiedBackupPayload);
-      alert('Vault restored successfully! Please enter password to unlock.');
+      alert('Vault restored successfully! The page will now reload.');
       window.location.reload();
     } catch (err) {
       alert(`Restore failed: ${(err as Error).message}`);
@@ -274,7 +328,7 @@ function setupSettingsModal(): void {
   });
 
   resetDbBtn?.addEventListener('click', async () => {
-    if (confirm('CRITICAL CAUTION: This will delete the entire local database from your browser. Have you backed up your .vault file? Type OK to proceed.')) {
+    if (confirm('CRITICAL CAUTION: This will delete all local vault data from your browser storage. Do you wish to proceed?')) {
       await clearVaultDatabase();
       window.location.reload();
     }
@@ -299,7 +353,7 @@ function setupLicenseModal(): void {
         statusMsg.textContent = '✓ Lifetime Pro license verified & activated!';
         statusMsg.style.color = 'var(--color-green-light)';
       }
-      setTimeout(() => dialog.close(), 1200);
+      setTimeout(() => dialog.close(), 1000);
     } catch (err) {
       if (statusMsg) {
         statusMsg.textContent = (err as Error).message || 'Invalid license key.';
@@ -363,6 +417,14 @@ export function openAddTxModal(defaultAssetId?: string): void {
       (a) => `<option value="${a.coingeckoId}" ${defaultAssetId === a.coingeckoId ? 'selected' : ''}>${a.name} (${a.symbol})</option>`
     ).join('');
     assetSelect.innerHTML = assetOptions + `<option value="custom">+ Custom CoinGecko ID...</option>`;
+    if (defaultAssetId && !STANDARD_PRIVACY_ASSETS.some((a) => a.coingeckoId === defaultAssetId)) {
+      assetSelect.value = 'custom';
+      const customInput = document.getElementById('tx-custom-asset') as HTMLInputElement;
+      if (customInput) {
+        customInput.style.display = 'block';
+        customInput.value = defaultAssetId;
+      }
+    }
   }
 
   const dateInput = document.getElementById('tx-date') as HTMLInputElement;
