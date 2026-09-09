@@ -36,6 +36,60 @@ export function setupModals(): void {
  * 3. Supports Escape key closing.
  */
 function setupUniversalDialogHandlers(): void {
+  // Lock or unlock document.body scroll whenever any modal opens or closes
+  const updateModalOpenClass = () => {
+    const anyOpen = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog.modal-dialog')).some(
+      (d) => d.open
+    );
+    if (anyOpen) {
+      document.body.classList.add('modal-open');
+    } else {
+      document.body.classList.remove('modal-open');
+    }
+  };
+
+  const dialogObserver = new MutationObserver(() => {
+    updateModalOpenClass();
+  });
+
+  document.querySelectorAll<HTMLDialogElement>('dialog.modal-dialog').forEach((dialog) => {
+    dialogObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+
+    dialog.addEventListener('close', () => {
+      updateModalOpenClass();
+    });
+
+    // If clicking directly on the dialog element (the backdrop), close it
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) {
+        dialog.close();
+      }
+    });
+
+    // Prevent touch dragging on the backdrop from pulling the underlying page
+    dialog.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.target === dialog) {
+          e.preventDefault();
+        }
+      },
+      { passive: false }
+    );
+
+    // Prevent touch dragging on non-scrollable header or footer from bouncing background
+    dialog.querySelectorAll('.modal-header, .modal-footer').forEach((el) => {
+      el.addEventListener(
+        'touchmove',
+        (e) => {
+          e.preventDefault();
+        },
+        { passive: false }
+      );
+    });
+  });
+
+  // Handle [data-close-dialog] buttons
   document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const closeBtn = target.closest('[data-close-dialog]');
@@ -45,15 +99,6 @@ function setupUniversalDialogHandlers(): void {
         dialog.close();
       }
     }
-  });
-
-  document.querySelectorAll<HTMLDialogElement>('dialog.modal-dialog').forEach((dialog) => {
-    dialog.addEventListener('click', (e) => {
-      // If clicking directly on the dialog element (the backdrop), close it
-      if (e.target === dialog) {
-        dialog.close();
-      }
-    });
   });
 }
 

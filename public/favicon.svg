@@ -1,7 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#10141d"/>
-  <path d="M16 4L6 8v8c0 6.6 4.3 12.8 10 14.3 5.7-1.5 10-7.7 10-14.3V8L16 4z" fill="#161c26" stroke="#58a6ff" stroke-width="1.5" stroke-linejoin="round"/>
-  <rect x="11" y="14" width="10" height="8" rx="2" fill="#58a6ff"/>
-  <path d="M13 14V11a3 3 0 0 1 6 0v3" fill="none" stroke="#58a6ff" stroke-width="1.5" stroke-linecap="round"/>
-  <circle cx="16" cy="18" r="1" fill="#10141d"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f1520"/>
+      <stop offset="100%" stop-color="#040608"/>
+    </linearGradient>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#142236"/>
+      <stop offset="100%" stop-color="#09101a"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#79c0ff"/>
+      <stop offset="50%" stop-color="#388bfd"/>
+      <stop offset="100%" stop-color="#1f6feb"/>
+    </linearGradient>
+    <linearGradient id="lockBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="100%" stop-color="#1f6feb"/>
+    </linearGradient>
+    <filter id="subtleGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed 100% solid background (NO transparency anywhere, eliminates iOS white frame) -->
+  <rect width="512" height="512" fill="url(#bgGrad)"/>
+
+  <!-- Outer subtle circular background ambient light -->
+  <circle cx="256" cy="256" r="180" fill="#388bfd" opacity="0.08" filter="url(#subtleGlow)"/>
+
+  <!-- Shield Shape -->
+  <path d="M256 68 L104 136 V252 C104 358 168 426 256 450 C344 426 408 358 408 252 V136 Z"
+        fill="url(#shieldGrad)"
+        stroke="url(#borderGrad)"
+        stroke-width="16"
+        stroke-linejoin="round"
+        stroke-linecap="round"
+        filter="url(#subtleGlow)"/>
+
+  <!-- Padlock Shackle -->
+  <path d="M214 232 V188 C214 165 233 146 256 146 C279 146 298 165 298 188 V232"
+        fill="none"
+        stroke="#79c0ff"
+        stroke-width="20"
+        stroke-linecap="round"/>
+
+  <!-- Padlock Body -->
+  <rect x="184" y="228" width="144" height="114" rx="22"
+        fill="url(#lockBodyGrad)"
+        stroke="#79c0ff"
+        stroke-width="4"/>
+
+  <!-- Keyhole -->
+  <circle cx="256" cy="274" r="13" fill="#040608"/>
+  <path d="M250 280 L245 312 H267 L262 280 Z" fill="#040608"/>
 </svg>

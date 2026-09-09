@@ -400,12 +400,15 @@ dialog.modal-dialog {
   box-shadow: var(--shadow-modal);
   border-radius: var(--radius-lg);
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 dialog.modal-dialog::backdrop {
   background: var(--backdrop-color);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 .modal-content {
@@ -415,7 +418,16 @@ dialog.modal-dialog::backdrop {
   display: flex;
   flex-direction: column;
   max-height: 85vh;
-  overflow-y: auto;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.modal-content > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .modal-header {
@@ -424,6 +436,10 @@ dialog.modal-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .modal-title {
@@ -437,6 +453,14 @@ dialog.modal-dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  box-sizing: border-box;
 }
 
 .modal-footer {
@@ -447,6 +471,8 @@ dialog.modal-dialog::backdrop {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  flex-shrink: 0;
+  touch-action: none;
 }
 
 /* Donut Chart Component */
@@ -676,6 +702,85 @@ dialog.modal-dialog::backdrop {
   .table-container {
     overflow-x: hidden !important;
     max-height: none !important;
+  }
+
+  /* Body background scroll lock when any dialog is open */
+  body.modal-open {
+    overflow: hidden !important;
+    touch-action: none !important;
+    overscroll-behavior: none !important;
+  }
+
+  /* Native iOS Bottom Sheet for all modal dialogs */
+  dialog.modal-dialog {
+    margin: auto 0 0 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 90vh !important;
+    border-radius: 22px 22px 0 0 !important;
+    border-bottom: none !important;
+    border-left: none !important;
+    border-right: none !important;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6) !important;
+    overflow: hidden !important;
+    overscroll-behavior: contain !important;
+    touch-action: pan-y !important;
+    animation: slideUpSheet 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @keyframes slideUpSheet {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+
+  .modal-content {
+    border-radius: 22px 22px 0 0 !important;
+    border-bottom: none !important;
+    border-left: none !important;
+    border-right: none !important;
+    max-height: 90vh !important;
+    width: 100% !important;
+    overflow: hidden !important;
+    overscroll-behavior: contain !important;
+  }
+
+  /* iOS Bottom Sheet Grab Handle */
+  .modal-header {
+    position: relative;
+    padding: 24px 20px 14px !important;
+    touch-action: none;
+  }
+
+  .modal-header::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--text-muted);
+    opacity: 0.5;
+  }
+
+  .modal-body {
+    padding: 16px 20px !important;
+    gap: 16px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  .modal-footer {
+    padding: 14px 20px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    touch-action: none;
   }
 }
 
