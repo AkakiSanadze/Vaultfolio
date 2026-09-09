@@ -3,8 +3,13 @@ import { preview } from 'vite';
 
 async function main() {
   console.log('--- Starting E2E Verification for Themes and Demo Data ---');
-  const server = await preview({ preview: { port: 4199, strictPort: true } });
-  const baseUrl = 'http://localhost:4199';
+  let server: any = null;
+  let baseUrl = process.env.TEST_URL;
+
+  if (!baseUrl) {
+    server = await preview({ preview: { port: 4199, strictPort: true } });
+    baseUrl = 'http://localhost:4199';
+  }
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
@@ -157,7 +162,7 @@ async function main() {
     console.log('====================================================');
   } finally {
     await browser.close();
-    server.httpServer.close();
+    server?.httpServer?.close();
   }
 }
 
