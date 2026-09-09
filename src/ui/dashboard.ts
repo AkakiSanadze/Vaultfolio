@@ -6,6 +6,8 @@ import { renderAssetsTable } from './assetsTable';
 import { renderTransactionsTable } from './transactionsTable';
 import { openAddTxModal, openManualPriceModal, populateAccountsList } from './modals';
 import { cycleTheme, getStoredTheme } from '../core/theme';
+import { CHAINS_CONFIG, getExplorerUrl, shortenAddress } from '../core/onchain';
+
 
 let donutChartInstance: DonutChart | null = null;
 
@@ -229,21 +231,49 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
           <div class="card">
             <div class="card-header">
               <span class="card-title">Storage Accounts</span>
-              <button id="btn-card-add-account" class="btn btn-secondary btn-sm">+ Account</button>
+              <div style="display: flex; gap: 6px;">
+                <button id="btn-card-sync-accounts" class="btn btn-secondary btn-sm" title="Sync all on-chain accounts">🔄 Sync All</button>
+                <button id="btn-card-add-account" class="btn btn-secondary btn-sm">+ Account</button>
+              </div>
             </div>
             <div class="card-body" style="gap: 10px; padding: 14px 20px;">
               ${vault.accounts
-                .map(
-                  (acc) => `
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--bg-surface-2); border-radius: var(--radius-md);">
-                  <div>
-                    <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">${acc.name}</div>
-                    <div style="font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase;">${acc.type.replace('_', ' ')}</div>
-                  </div>
-                  <span class="status-indicator live" title="Active"></span>
-                </div>
-              `
-                )
+                .map((acc) => {
+                  const hasOnChain = acc.chain && acc.address;
+                  const chainCfg = hasOnChain ? CHAINS_CONFIG[acc.chain!] : null;
+                  const explorerUrl = hasOnChain ? getExplorerUrl(acc.chain!, acc.address!) : null;
+                  const shortAddr = hasOnChain ? shortenAddress(acc.address!) : null;
+
+                  return `
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--bg-surface-2); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);">
+                      <div style="min-width: 0;">
+                        <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                          <span>${acc.name}</span>
+                          ${chainCfg ? `<span class="badge-network badge-network-${chainCfg.id}">${chainCfg.name}</span>` : ''}
+                        </div>
+                        <div style="font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; margin-top: 2px;">
+                          ${acc.type.replace('_', ' ')}
+                          ${shortAddr ? ` • <span style="font-family: monospace; color: var(--accent);">${shortAddr}</span>` : ''}
+                        </div>
+                      </div>
+                      <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                        ${
+                          hasOnChain
+                            ? `
+                          <button type="button" class="btn btn-icon btn-sm btn-dash-sync-account" data-account-id="${acc.id}" title="Sync on-chain balance" style="width: 28px; height: 28px; font-size: 0.7rem;">
+                            🔄
+                          </button>
+                          <a href="${explorerUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-icon btn-sm" title="View address in Explorer" style="width: 28px; height: 28px; font-size: 0.7rem; text-decoration: none;">
+                            🔗
+                          </a>
+                        `
+                            : ''
+                        }
+                        <span class="status-indicator live" title="Active"></span>
+                      </div>
+                    </div>
+                  `;
+                })
                 .join('')}
             </div>
           </div>
@@ -358,6 +388,46 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
     populateAccountsList();
     (document.getElementById('dialog-accounts') as HTMLDialogElement)?.showModal();
   });
+
+  // Dashboard Sync All button
+  container.querySelector('#btn-card-sync-accounts')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.setAttribute('disabled', 'true');
+    const origHtml = btn.innerHTML;
+    btn.innerHTML = '<span class="is-spinning">🔄</span> Syncing...';
+    try {
+      const res = await store.syncAllAccounts();
+      if (res.errors.length > 0) {
+        alert(`Synced ${res.totalSynced} accounts with warnings:\n${res.errors.join('\n')}`);
+      } else if (res.totalSynced === 0) {
+        alert('No on-chain accounts linked. Add a public blockchain address to an account to enable sync.');
+      }
+    } catch (err) {
+      alert(`Sync failed: ${(err as Error).message}`);
+    } finally {
+      btn.removeAttribute('disabled');
+      btn.innerHTML = origHtml;
+    }
+  });
+
+  // Dashboard individual account sync buttons
+  container.querySelectorAll<HTMLButtonElement>('.btn-dash-sync-account').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const accId = btn.dataset.accountId;
+      if (!accId) return;
+      const origHtml = btn.innerHTML;
+      btn.setAttribute('disabled', 'true');
+      btn.innerHTML = '<span class="is-spinning">🔄</span>';
+      try {
+        await store.syncAccount(accId);
+      } catch (err) {
+        alert(`Sync failed: ${(err as Error).message}`);
+        btn.removeAttribute('disabled');
+        btn.innerHTML = origHtml;
+      }
+    });
+  });
+
 
   container.querySelector('#btn-open-backup')?.addEventListener('click', () => {
     (document.getElementById('dialog-backup-restore') as HTMLDialogElement)?.showModal();

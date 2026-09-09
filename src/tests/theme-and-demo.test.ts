@@ -1,8 +1,44 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { getStoredTheme, applyTheme, cycleTheme, getSystemResolvedTheme } from '../core/theme';
+import { getStoredTheme, applyTheme, cycleTheme } from '../core/theme';
 import { getDemoAccounts, getDemoTransactions } from '../core/demoData';
 import { calculatePortfolioSummary } from '../core/portfolio';
 import { DecryptedVault, PriceRecord } from '../core/models';
+
+if (typeof globalThis.localStorage === 'undefined') {
+  let storageMap: Record<string, string> = {};
+  (globalThis as any).localStorage = {
+    getItem: (key: string) => storageMap[key] ?? null,
+    setItem: (key: string, val: string) => {
+      storageMap[key] = String(val);
+    },
+    removeItem: (key: string) => {
+      delete storageMap[key];
+    },
+    clear: () => {
+      storageMap = {};
+    },
+    key: (i: number) => Object.keys(storageMap)[i] ?? null,
+    length: 0,
+  };
+}
+
+if (typeof globalThis.document === 'undefined') {
+  const attrs = new Map<string, string>();
+  (globalThis as any).document = {
+    documentElement: {
+      getAttribute: (name: string) => attrs.get(name) ?? null,
+      setAttribute: (name: string, val: string) => {
+        attrs.set(name, String(val));
+      },
+      removeAttribute: (name: string) => {
+        attrs.delete(name);
+      },
+    },
+    querySelector: () => null,
+  };
+}
+
+
 
 describe('Theme Management', () => {
   beforeEach(() => {

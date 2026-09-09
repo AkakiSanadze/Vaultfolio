@@ -1,6 +1,7 @@
 export type AccountType = 'cold_storage' | 'hardware' | 'exchange' | 'hot_wallet' | 'cash';
 export type TransactionType = 'buy' | 'sell' | 'transfer' | 'initial_balance';
 export type PrivacyMode = 'standard' | 'targeted' | 'offline';
+export type SupportedChain = 'bitcoin' | 'ethereum' | 'base' | 'cosmos' | 'sui' | 'cardano';
 
 export interface Account {
   id: string;
@@ -9,6 +10,9 @@ export interface Account {
   color?: string;
   notes?: string;
   createdAt: string;
+  address?: string;
+  chain?: SupportedChain;
+  lastSyncedAt?: string;
 }
 
 export interface KnownAsset {

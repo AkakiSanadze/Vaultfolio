@@ -5,10 +5,13 @@ import {
   AccountType,
   CustomAssetMeta,
   COMMON_ASSET_ALIASES,
+  SupportedChain,
 } from '../core/models';
 import { searchCoins, fetchSingleCoinPrice } from '../core/api';
 import { createBackupPayload, downloadBackupFile, validateAndPreviewBackup, restoreBackup } from '../core/backup';
 import { getVaultMetadata, getEncryptedRecord, clearVaultDatabase } from '../core/db';
+import { CHAINS_CONFIG, getExplorerUrl, shortenAddress, validateAddress } from '../core/onchain';
+
 
 export function setupModals(): void {
   setupUniversalDialogHandlers();
@@ -309,7 +312,19 @@ function setupAddTransactionModal(): void {
 function setupAccountsModal(): void {
   const dialog = document.getElementById('dialog-accounts') as HTMLDialogElement;
   const form = document.getElementById('form-add-account') as HTMLFormElement;
+  const syncAllBtn = document.getElementById('btn-sync-all-accounts');
+  const chainSelect = document.getElementById('acc-chain') as HTMLSelectElement | null;
+  const addressInput = document.getElementById('acc-address') as HTMLInputElement | null;
   if (!dialog || !form) return;
+
+  chainSelect?.addEventListener('change', () => {
+    const val = chainSelect.value as SupportedChain;
+    if (val && CHAINS_CONFIG[val] && addressInput) {
+      addressInput.placeholder = CHAINS_CONFIG[val].addressPlaceholder;
+    } else if (addressInput) {
+      addressInput.placeholder = 'e.g. 0x..., bc1q..., cosmos1..., addr1...';
+    }
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -317,19 +332,136 @@ function setupAccountsModal(): void {
     const typeSelect = document.getElementById('acc-type') as HTMLSelectElement;
     const notesInput = document.getElementById('acc-notes') as HTMLInputElement;
 
-    if (!nameInput.value.trim()) return;
+    const name = nameInput.value.trim();
+    if (!name) return;
+
+    const chain = (chainSelect?.value as SupportedChain) || undefined;
+    const address = addressInput?.value.trim() || undefined;
+
+    if (chain && !address) {
+      alert('Please provide a public wallet address for the selected blockchain.');
+      addressInput?.focus();
+      return;
+    }
+
+    if (address && !chain) {
+      alert('Please select the blockchain network corresponding to this address.');
+      chainSelect?.focus();
+      return;
+    }
+
+    if (chain && address && !validateAddress(chain, address)) {
+      alert(`Invalid address format for ${CHAINS_CONFIG[chain]?.name || chain}. Please check the address.`);
+      addressInput?.focus();
+      return;
+    }
+
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.setAttribute('disabled', 'true');
+      submitBtn.textContent = 'Adding Account...';
+    }
 
     try {
       await store.addAccount({
-        name: nameInput.value.trim(),
+        name,
         type: typeSelect.value as AccountType,
+        chain,
+        address,
         notes: notesInput.value.trim() || undefined,
       });
 
       form.reset();
       populateAccountsList();
+
+      // If on-chain linked, trigger immediate sync
+      if (chain && address) {
+        const addedAcc = store.getState().vault?.accounts.slice(-1)[0];
+        if (addedAcc) {
+          try {
+            if (submitBtn) submitBtn.textContent = 'Syncing on-chain...';
+            await store.syncAccount(addedAcc.id);
+            populateAccountsList();
+          } catch (syncErr) {
+            console.warn('Initial sync error:', syncErr);
+          }
+        }
+      }
     } catch (err) {
       alert(`Failed to add account: ${(err as Error).message}`);
+    } finally {
+      if (submitBtn) {
+        submitBtn.removeAttribute('disabled');
+        submitBtn.textContent = 'Add Account';
+      }
+    }
+  });
+
+  syncAllBtn?.addEventListener('click', async () => {
+    syncAllBtn.setAttribute('disabled', 'true');
+    const originalText = syncAllBtn.innerHTML;
+    syncAllBtn.innerHTML = '<span class="is-spinning">🔄</span> Syncing Nodes...';
+
+    try {
+      const res = await store.syncAllAccounts();
+      if (res.errors.length > 0) {
+        alert(`Synced ${res.totalSynced} accounts with some warnings:\n${res.errors.join('\n')}`);
+      } else if (res.totalSynced === 0) {
+        alert('No accounts have a linked blockchain address. Add a public address to an account to enable auto-sync.');
+      } else {
+        alert(`✓ Successfully synced ${res.totalSynced} on-chain account(s)!`);
+      }
+      populateAccountsList();
+    } catch (err) {
+      alert(`Sync failed: ${(err as Error).message}`);
+    } finally {
+      syncAllBtn.removeAttribute('disabled');
+      syncAllBtn.innerHTML = originalText;
+    }
+  });
+
+  // Wire up container actions (Sync single account & Delete account)
+  const listContainer = document.getElementById('accounts-list-container');
+  listContainer?.addEventListener('click', async (e) => {
+    const target = e.target as HTMLElement;
+
+    // Single account sync
+    const syncBtn = target.closest<HTMLButtonElement>('.btn-sync-single-account');
+    if (syncBtn) {
+      const accId = syncBtn.dataset.accountId;
+      if (!accId) return;
+
+      const originalHtml = syncBtn.innerHTML;
+      syncBtn.setAttribute('disabled', 'true');
+      syncBtn.innerHTML = '<span class="is-spinning">🔄</span>';
+
+      try {
+        await store.syncAccount(accId);
+        populateAccountsList();
+      } catch (err) {
+        alert(`Sync error: ${(err as Error).message}`);
+        syncBtn.removeAttribute('disabled');
+        syncBtn.innerHTML = originalHtml;
+      }
+      return;
+    }
+
+    // Delete account
+    const deleteBtn = target.closest<HTMLButtonElement>('.btn-delete-account');
+    if (deleteBtn) {
+      const accId = deleteBtn.dataset.accountId;
+      if (!accId) return;
+
+      if (!confirm('Are you sure you want to delete this account?')) {
+        return;
+      }
+
+      try {
+        await store.deleteAccount(accId);
+        populateAccountsList();
+      } catch (err) {
+        alert((err as Error).message);
+      }
     }
   });
 }
@@ -341,21 +473,79 @@ export function populateAccountsList(): void {
   const state = store.getState();
   if (!state.vault) return;
 
-  const html = state.vault.accounts
-    .map(
-      (acc) => `
-      <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-surface-2); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);">
-        <div>
-          <div style="font-weight: 600; color: var(--text-primary); font-size: 0.9rem;">${acc.name}</div>
-          <div style="font-size: 0.72rem; color: var(--text-secondary); text-transform: uppercase;">${acc.type.replace('_', ' ')}</div>
-        </div>
+  if (state.vault.accounts.length === 0) {
+    container.innerHTML = `
+      <div style="padding: 16px; text-align: center; color: var(--text-secondary); font-size: 0.85rem;">
+        No accounts found. Use the form below to add one.
       </div>
-    `
-    )
+    `;
+    return;
+  }
+
+  const html = state.vault.accounts
+    .map((acc) => {
+      const hasOnChain = acc.chain && acc.address;
+      const chainCfg = hasOnChain ? CHAINS_CONFIG[acc.chain!] : null;
+      const explorerUrl = hasOnChain ? getExplorerUrl(acc.chain!, acc.address!) : null;
+      const shortAddr = hasOnChain ? shortenAddress(acc.address!) : null;
+      const lastSyncedStr = acc.lastSyncedAt
+        ? `Synced ${new Date(acc.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : null;
+
+      return `
+        <div class="account-item-card" style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--bg-surface-2); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div style="min-width: 0;">
+              <div style="font-weight: 600; color: var(--text-primary); font-size: 0.9rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span>${acc.name}</span>
+                ${
+                  chainCfg
+                    ? `<span class="badge-network badge-network-${chainCfg.id}">${chainCfg.name}</span>`
+                    : ''
+                }
+              </div>
+              <div style="font-size: 0.72rem; color: var(--text-secondary); text-transform: uppercase; margin-top: 2px;">
+                ${acc.type.replace('_', ' ')}${acc.notes ? ` • ${acc.notes}` : ''}
+              </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+              ${
+                hasOnChain
+                  ? `
+                    <button type="button" class="btn btn-secondary btn-sm btn-sync-single-account" data-account-id="${acc.id}" title="Sync on-chain balance now" style="padding: 4px 8px; font-size: 0.72rem;">
+                      🔄 Sync
+                    </button>
+                    <a href="${explorerUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" title="View address on explorer" style="padding: 4px 8px; font-size: 0.72rem; text-decoration: none;">
+                      🔗 Explorer
+                    </a>
+                  `
+                  : ''
+              }
+              <button type="button" class="btn btn-danger btn-sm btn-delete-account" data-account-id="${acc.id}" title="Delete account" style="padding: 4px 8px; font-size: 0.72rem;">
+                ✕
+              </button>
+            </div>
+          </div>
+
+          ${
+            hasOnChain
+              ? `
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: var(--text-secondary); border-top: 1px solid var(--border-subtle); padding-top: 6px;">
+                  <span style="font-family: monospace; color: var(--accent);">${shortAddr}</span>
+                  <span>${lastSyncedStr || 'Not synced yet'}</span>
+                </div>
+              `
+              : ''
+          }
+        </div>
+      `;
+    })
     .join('');
 
   container.innerHTML = html;
 }
+
 
 function setupBackupModal(): void {
   const dialog = document.getElementById('dialog-backup-restore') as HTMLDialogElement;

@@ -1,0 +1,153 @@
+import { describe, it, expect } from 'vitest';
+import {
+  validateAddress,
+  getExplorerUrl,
+  shortenAddress,
+  fetchOnChainBalances,
+} from '../core/onchain';
+import { getAccountAssetBalance } from '../core/portfolio';
+import { DecryptedVault } from '../core/models';
+
+describe('On-Chain Utilities & Address Validation', () => {
+  it('validates Bitcoin addresses correctly', () => {
+    // Legacy Genesis address
+    expect(validateAddress('bitcoin', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toBe(true);
+    // SegWit bc1q
+    expect(validateAddress('bitcoin', 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq')).toBe(true);
+    // Invalid
+    expect(validateAddress('bitcoin', '0x71C7656EC7ab88b098defB751B7401B5f6d8976F')).toBe(false);
+    expect(validateAddress('bitcoin', 'not-a-bitcoin-address')).toBe(false);
+  });
+
+  it('validates Ethereum and Base EVM addresses correctly', () => {
+    const evmAddr = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+    expect(validateAddress('ethereum', evmAddr)).toBe(true);
+    expect(validateAddress('base', evmAddr)).toBe(true);
+
+    // Invalid EVM addresses
+    expect(validateAddress('ethereum', '0x123')).toBe(false);
+    expect(validateAddress('base', 'cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0e86ehscq')).toBe(false);
+  });
+
+  it('validates Cosmos Hub (ATOM) addresses correctly', () => {
+    const cosmosAddr = 'cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0e86ehscq';
+    expect(validateAddress('cosmos', cosmosAddr)).toBe(true);
+    expect(validateAddress('cosmos', '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')).toBe(false);
+  });
+
+  it('validates Sui Network addresses correctly', () => {
+    const suiAddr = '0x2035a2efb3decc8be7ab7ff1cb19bc25584ebf32b84dc744f4d2f1f5ef0d27ad';
+    expect(validateAddress('sui', suiAddr)).toBe(true);
+    expect(validateAddress('sui', 'sui1notanaddress')).toBe(false);
+  });
+
+  it('validates Cardano addresses correctly', () => {
+    const adaAddr = 'addr1q9r2q983d9w5m8z6cvg3tcfk9vfx8m7wh3r478pydf96yv8p2k20h8j4w0t9978g94e50z7vsq0p5d8g2a6z6vsm2g8s2k';
+    expect(validateAddress('cardano', adaAddr)).toBe(true);
+    expect(validateAddress('cardano', '0x123')).toBe(false);
+  });
+
+  it('generates correct explorer URLs for all 6 chains', () => {
+    expect(getExplorerUrl('bitcoin', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toBe(
+      'https://mempool.space/address/1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
+    );
+    expect(getExplorerUrl('base', '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')).toBe(
+      'https://basescan.org/address/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
+    );
+    expect(getExplorerUrl('ethereum', '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')).toBe(
+      'https://etherscan.io/address/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
+    );
+    expect(getExplorerUrl('cosmos', 'cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0e86ehscq')).toBe(
+      'https://mintscan.io/cosmos/address/cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0e86ehscq'
+    );
+    expect(getExplorerUrl('sui', '0x2035a2efb3decc8be7ab7ff1cb19bc25584ebf32b84dc744f4d2f1f5ef0d27ad')).toBe(
+      'https://suiscan.xyz/mainnet/account/0x2035a2efb3decc8be7ab7ff1cb19bc25584ebf32b84dc744f4d2f1f5ef0d27ad'
+    );
+    expect(getExplorerUrl('cardano', 'addr1xyz')).toBe('https://cardanoscan.io/address/addr1xyz');
+  });
+
+  it('shortens addresses for display correctly', () => {
+    expect(shortenAddress('0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')).toBe('0xd8dA...6045');
+    expect(shortenAddress('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toBe('1A1z...vfNa');
+    expect(shortenAddress('short')).toBe('short');
+  });
+});
+
+describe('FIFO Accounting & Account Balances Calculation', () => {
+  it('correctly computes balance across buys, sells, and transfers', () => {
+    const mockVault: DecryptedVault = {
+      revision: 1,
+      settings: {
+        currency: 'USD',
+        privacyMode: 'standard',
+        autoLockMinutes: 15,
+        theme: 'system',
+        hideZeroBalances: false,
+      },
+      accounts: [
+        { id: 'acc_1', name: 'Cold Storage', type: 'hardware', createdAt: '2026-01-01' },
+        { id: 'acc_2', name: 'Hot Wallet', type: 'hot_wallet', createdAt: '2026-01-01' },
+      ],
+      transactions: [
+        {
+          id: 'tx_1',
+          type: 'initial_balance',
+          accountId: 'acc_1',
+          assetId: 'bitcoin',
+          quantity: '2.5',
+          unitPrice: '60000',
+          quoteCurrency: 'USD',
+          feeAmount: '0',
+          feeAssetId: 'USD',
+          occurredAt: '2026-01-01T10:00:00Z',
+        },
+        {
+          id: 'tx_2',
+          type: 'transfer',
+          accountId: 'acc_1',
+          toAccountId: 'acc_2',
+          assetId: 'bitcoin',
+          quantity: '0.5',
+          unitPrice: '62000',
+          quoteCurrency: 'USD',
+          feeAmount: '0',
+          feeAssetId: 'USD',
+          occurredAt: '2026-01-02T10:00:00Z',
+        },
+        {
+          id: 'tx_3',
+          type: 'sell',
+          accountId: 'acc_2',
+          assetId: 'bitcoin',
+          quantity: '0.2',
+          unitPrice: '65000',
+          quoteCurrency: 'USD',
+          feeAmount: '0',
+          feeAssetId: 'USD',
+          occurredAt: '2026-01-03T10:00:00Z',
+        },
+      ],
+      manualPrices: {},
+      lastSavedAt: '2026-01-03T10:00:00Z',
+    };
+
+    // acc_1 had 2.5, transferred 0.5 away -> 2.0
+    const acc1Btc = getAccountAssetBalance(mockVault, 'acc_1', 'bitcoin');
+    expect(acc1Btc.toString()).toBe('2');
+
+    // acc_2 received 0.5, sold 0.2 -> 0.3
+    const acc2Btc = getAccountAssetBalance(mockVault, 'acc_2', 'bitcoin');
+    expect(acc2Btc.toString()).toBe('0.3');
+  });
+});
+
+describe('Live RPC Node Connection Test', () => {
+  it('successfully queries Bitcoin Genesis address via Mempool REST API', async () => {
+    // 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa has had at least 50 BTC since 2009
+    const balances = await fetchOnChainBalances('bitcoin', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
+    expect(balances.length).toBe(1);
+    expect(balances[0].assetId).toBe('bitcoin');
+    expect(balances[0].symbol).toBe('BTC');
+    expect(parseFloat(balances[0].quantity)).toBeGreaterThanOrEqual(50);
+  }, 15000);
+});

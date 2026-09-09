@@ -151,7 +151,7 @@ export async function saveVaultAtomic(
 
   const db = await openVaultDB();
 
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     // Atomic multi-store readwrite transaction
     const tx = db.transaction([META_STORE, SECURE_STORE], 'readwrite');
     const metaStore = tx.objectStore(META_STORE);

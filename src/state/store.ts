@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import {
   DecryptedVault,
   VaultMetadata,
@@ -30,6 +31,8 @@ import { fetchAssetPrices } from '../core/api';
 import { verifyLicenseKey } from '../core/license';
 import { getDemoAccounts, getDemoTransactions } from '../core/demoData';
 import { applyTheme, getStoredTheme } from '../core/theme';
+import { fetchOnChainBalances, shortenAddress, CHAINS_CONFIG } from '../core/onchain';
+import { getAccountAssetBalance } from '../core/portfolio';
 
 export interface AppState {
   isInitialized: boolean;
@@ -555,7 +558,150 @@ class StateStore {
 
     this.state.vault.accounts.push(newAccount);
     await this.saveCurrentVault();
+    this.notify();
   }
+
+  public async updateAccount(accountId: string, data: Partial<Account>): Promise<void> {
+    if (!this.state.vault) return;
+
+    const acc = this.state.vault.accounts.find((a) => a.id === accountId);
+    if (!acc) return;
+
+    Object.assign(acc, data);
+    await this.saveCurrentVault();
+    this.notify();
+  }
+
+  public async deleteAccount(accountId: string): Promise<void> {
+    if (!this.state.vault) return;
+
+    const hasTxs = this.state.vault.transactions.some(
+      (t) => t.accountId === accountId || t.toAccountId === accountId
+    );
+    if (hasTxs) {
+      throw new Error('Cannot delete account with existing transactions. Delete associated transactions first.');
+    }
+
+    this.state.vault.accounts = this.state.vault.accounts.filter((a) => a.id !== accountId);
+    await this.saveCurrentVault();
+    this.notify();
+  }
+
+  public async syncAccount(
+    accountId: string
+  ): Promise<{ syncedAssets: number; updated: boolean }> {
+    if (!this.state.vault) {
+      throw new Error('Vault is locked.');
+    }
+
+    const account = this.state.vault.accounts.find((a) => a.id === accountId);
+    if (!account) {
+      throw new Error('Account not found.');
+    }
+
+    if (!account.chain || !account.address) {
+      throw new Error('Account does not have a linked blockchain address.');
+    }
+
+    const chainConfig = CHAINS_CONFIG[account.chain];
+    const shortAddr = shortenAddress(account.address);
+
+    const onChainBalances = await fetchOnChainBalances(account.chain, account.address);
+    let changeCount = 0;
+
+    for (const item of onChainBalances) {
+      const currentBalDecimal = getAccountAssetBalance(this.state.vault, account.id, item.assetId);
+      const targetBalDecimal = new Decimal(item.quantity);
+      const diff = targetBalDecimal.minus(currentBalDecimal);
+
+      // Skip negligible float/dust differences below 10^-10
+      if (diff.abs().lessThan('0.0000000001')) {
+        continue;
+      }
+
+      const nowIso = new Date().toISOString();
+      const unitPrice =
+        this.state.vault.manualPrices[item.assetId] ||
+        this.state.prices[item.assetId]?.price ||
+        '0';
+      const quoteCurrency = this.state.vault.settings.currency;
+
+      if (diff.isPositive()) {
+        const newTx: Transaction = {
+          id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          type: 'initial_balance',
+          accountId: account.id,
+          assetId: item.assetId,
+          network: item.network || chainConfig?.name,
+          quantity: diff.toString(),
+          unitPrice,
+          quoteCurrency,
+          feeAmount: '0',
+          feeAssetId: quoteCurrency,
+          occurredAt: nowIso,
+          notes: `On-chain auto-sync from ${chainConfig?.name || account.chain} (${shortAddr})`,
+        };
+        this.state.vault.transactions.push(newTx);
+        changeCount++;
+      } else if (diff.isNegative()) {
+        const newTx: Transaction = {
+          id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          type: 'sell',
+          accountId: account.id,
+          assetId: item.assetId,
+          network: item.network || chainConfig?.name,
+          quantity: diff.abs().toString(),
+          unitPrice,
+          quoteCurrency,
+          feeAmount: '0',
+          feeAssetId: quoteCurrency,
+          occurredAt: nowIso,
+          notes: `On-chain auto-sync adjustment from ${chainConfig?.name || account.chain} (${shortAddr})`,
+        };
+        this.state.vault.transactions.push(newTx);
+        changeCount++;
+      }
+    }
+
+    account.lastSyncedAt = new Date().toISOString();
+    await this.saveCurrentVault();
+    this.refreshPrices();
+    this.notify();
+
+    return {
+      syncedAssets: onChainBalances.length,
+      updated: changeCount > 0,
+    };
+  }
+
+  public async syncAllAccounts(): Promise<{ totalSynced: number; errors: string[] }> {
+    if (!this.state.vault) {
+      throw new Error('Vault is locked.');
+    }
+
+    const onChainAccounts = this.state.vault.accounts.filter(
+      (a) => a.chain && a.address && a.address.trim().length > 0
+    );
+
+    if (onChainAccounts.length === 0) {
+      return { totalSynced: 0, errors: [] };
+    }
+
+    let totalSynced = 0;
+    const errors: string[] = [];
+
+    for (const acc of onChainAccounts) {
+      try {
+        await this.syncAccount(acc.id);
+        totalSynced++;
+      } catch (err) {
+        errors.push(`${acc.name}: ${(err as Error).message}`);
+      }
+    }
+
+    return { totalSynced, errors };
+  }
+
 
   public async updateSettings(settingsData: Partial<UserSettings>): Promise<void> {
     if (!this.state.vault) return;

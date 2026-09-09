@@ -433,6 +433,30 @@ html, body {
   border: 1px solid rgba(98, 126, 234, 0.4);
 }
 
+.badge-network-bitcoin {
+  background: rgba(247, 147, 26, 0.16);
+  color: #ffaa3b;
+  border: 1px solid rgba(247, 147, 26, 0.4);
+}
+
+.badge-network-cosmos {
+  background: rgba(100, 114, 255, 0.16);
+  color: #9ea8ff;
+  border: 1px solid rgba(100, 114, 255, 0.4);
+}
+
+.badge-network-sui {
+  background: rgba(42, 130, 228, 0.16);
+  color: #4da2fe;
+  border: 1px solid rgba(42, 130, 228, 0.4);
+}
+
+.badge-network-cardano {
+  background: rgba(0, 51, 173, 0.18);
+  color: #5c8aff;
+  border: 1px solid rgba(0, 51, 173, 0.45);
+}
+
 .badge-network-solana {
   background: rgba(20, 241, 149, 0.15);
   color: #14f195;
@@ -444,6 +468,17 @@ html, body {
   color: var(--text-secondary);
   border: 1px solid var(--border-subtle);
 }
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.is-spinning {
+  display: inline-block;
+  animation: spin 0.9s linear infinite;
+}
+
 
 /* Privacy Masking */
 .is-masked .maskable {

@@ -40,11 +40,13 @@ export function applyTheme(theme: AppTheme): void {
   }
 
   // Dispatch custom event for components like canvas charts that need to re-render
-  window.dispatchEvent(
-    new CustomEvent('vaultfolio_theme_changed', {
-      detail: { theme, resolved },
-    })
-  );
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('vaultfolio_theme_changed', {
+        detail: { theme, resolved },
+      })
+    );
+  }
 }
 
 export function initTheme(): void {

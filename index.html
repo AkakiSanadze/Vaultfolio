@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com https://mempool.space https://mainnet.base.org https://ethereum-rpc.publicnode.com https://cosmos-rest.publicnode.com https://sui-rpc.publicnode.com https://api.koios.rest ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="description" content="Vaultfolio - Confidential Local-First Crypto Tracker with Zero-Knowledge Client-Side Encryption" />
   <meta name="theme-color" content="#080b0f" />
   <title>Vaultfolio — Confidential Crypto Tracker</title>
@@ -114,6 +114,12 @@
         <button type="button" class="btn btn-icon btn-sm" data-close-dialog>✕</button>
       </div>
       <div class="modal-body">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <span style="font-size: 0.8rem; color: var(--text-secondary);">Your Storage Wallets</span>
+          <button type="button" id="btn-sync-all-accounts" class="btn btn-secondary btn-sm" title="Query on-chain RPC nodes for all linked addresses">
+            🔄 Sync All On-Chain
+          </button>
+        </div>
         <div id="accounts-list-container" style="display: flex; flex-direction: column; gap: 8px;"></div>
 
         <form id="form-add-account" style="margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; flex-direction: column; gap: 10px;">
@@ -121,7 +127,7 @@
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="acc-name">Account Name</label>
-              <input type="text" id="acc-name" class="input-text" placeholder="e.g. Ledger Nano X, Kraken" required />
+              <input type="text" id="acc-name" class="input-text" placeholder="e.g. Ledger Nano X, Kraken, Base Wallet" required />
             </div>
             <div class="form-group">
               <label class="form-label" for="acc-type">Account Type</label>
@@ -134,9 +140,29 @@
               </select>
             </div>
           </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="acc-chain">Blockchain Network (Optional)</label>
+              <select id="acc-chain" class="select-modern">
+                <option value="">None / Manual Tracking</option>
+                <option value="base">Base (L2)</option>
+                <option value="ethereum">Ethereum Mainnet</option>
+                <option value="bitcoin">Bitcoin (BTC)</option>
+                <option value="cosmos">Cosmos Hub (ATOM)</option>
+                <option value="sui">Sui Network</option>
+                <option value="cardano">Cardano (ADA)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="acc-address">Public Wallet Address</label>
+              <input type="text" id="acc-address" class="input-text" placeholder="e.g. 0x..., bc1q..., cosmos1..., addr1..." />
+            </div>
+          </div>
+
           <div class="form-group">
             <label class="form-label" for="acc-notes">Notes</label>
-            <input type="text" id="acc-notes" class="input-text" placeholder="e.g. Safe deposit box, 2FA enabled" />
+            <input type="text" id="acc-notes" class="input-text" placeholder="e.g. Safe deposit box, Staking wallet" />
           </div>
           <button type="submit" class="btn btn-secondary btn-sm" style="align-self: flex-start;">Add Account</button>
         </form>

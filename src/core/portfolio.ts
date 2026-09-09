@@ -251,3 +251,29 @@ export function getAssetNetwork(assetId: string): string | undefined {
   if (alias?.network) return alias.network;
   return undefined;
 }
+
+export function getAccountAssetBalance(
+  vault: DecryptedVault,
+  accountId: string,
+  assetId: string
+): Decimal {
+  let bal = new Decimal(0);
+  const targetId = assetId.toLowerCase();
+  for (const tx of vault.transactions) {
+    const txAsset = tx.assetId.toLowerCase();
+    if (txAsset !== targetId) continue;
+    const qty = toDecimal(tx.quantity);
+
+    if (tx.accountId === accountId) {
+      if (tx.type === 'buy' || tx.type === 'initial_balance') {
+        bal = bal.plus(qty);
+      } else if (tx.type === 'sell' || tx.type === 'transfer') {
+        bal = bal.minus(qty);
+      }
+    } else if (tx.toAccountId === accountId && tx.type === 'transfer') {
+      bal = bal.plus(qty);
+    }
+  }
+  return bal;
+}
+
