@@ -187,7 +187,7 @@ export function parseAndNormalizeAddress(
       detectedChain = 'bitcoin';
     } else if (rawLower.startsWith('cosmos1')) {
       detectedChain = 'cosmos';
-    } else if (rawLower.startsWith('addr1')) {
+    } else if (rawLower.startsWith('addr1') || rawLower.startsWith('stake1')) {
       detectedChain = 'cardano';
     } else if (rawLower.startsWith('0x')) {
       if (rawLower.length === 42) {
@@ -198,8 +198,8 @@ export function parseAndNormalizeAddress(
     }
   }
 
-  // Lowercase Bech32 addresses (Bitcoin bc1, Cosmos cosmos1, Cardano addr1)
-  if (rawLower.startsWith('bc1') || rawLower.startsWith('cosmos1') || rawLower.startsWith('addr1')) {
+  // Lowercase Bech32 addresses (Bitcoin bc1, Cosmos cosmos1, Cardano addr1 / stake1)
+  if (rawLower.startsWith('bc1') || rawLower.startsWith('cosmos1') || rawLower.startsWith('addr1') || rawLower.startsWith('stake1')) {
     raw = rawLower;
   }
 
@@ -241,8 +241,8 @@ export function validateAddress(chain: SupportedChain, address: string): boolean
       return /^0x[a-fA-F0-9]{2,64}$/.test(cleanAddr);
 
     case 'cardano':
-      // Cardano: addr1 followed by bech32
-      return /^addr1[a-z0-9]{50,105}$/.test(cleanAddr.toLowerCase());
+      // Cardano: addr1 or stake1 followed by bech32
+      return /^(addr1|stake1)[a-z0-9]{50,105}$/.test(cleanAddr.toLowerCase());
 
     default:
       return cleanAddr.length > 5;
@@ -439,6 +439,9 @@ async function fetchBaseTokens(
   const chunkSize = 10; // Base RPC enforces maximum 10 calls in 1 batch
 
   for (let i = 0; i < allTokens.length; i += chunkSize) {
+    if (i > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
     const chunk = allTokens.slice(i, i + chunkSize);
     const payload = chunk.map((t, idx) => ({
       jsonrpc: '2.0',
@@ -753,15 +756,40 @@ async function fetchSuiBalance(address: string): Promise<string> {
 }
 
 /**
- * Cardano ADA balance fetcher using public Koios REST API
+ * Cardano ADA balance fetcher.
+ * Uses same-origin serverless proxy /api/cardano-balance (to bypass browser CORS restrictions),
+ * and falls back to direct Koios in non-browser / Node environments.
  */
 async function fetchCardanoBalance(address: string): Promise<string> {
-  const res = await fetch('https://api.koios.rest/api/v1/address_info', {
+  const cleanAddr = address.trim();
+
+  // 1. Try same-origin serverless endpoint if running in browser
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch(`/api/cardano-balance?address=${encodeURIComponent(cleanAddr)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const lovelace = BigInt(data.lovelace || data.balance || '0');
+        return formatUnits(lovelace, 6);
+      }
+    } catch {
+      // Fallback to direct request
+    }
+  }
+
+  // 2. Direct Koios REST call (works in Node.js / serverless / tests)
+  const isStakeAddr = cleanAddr.startsWith('stake1');
+  const endpoint = isStakeAddr
+    ? 'https://api.koios.rest/api/v1/account_info'
+    : 'https://api.koios.rest/api/v1/address_info';
+  const payload = isStakeAddr
+    ? { _stake_addresses: [cleanAddr] }
+    : { _addresses: [cleanAddr] };
+
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      _addresses: [address],
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -773,7 +801,9 @@ async function fetchCardanoBalance(address: string): Promise<string> {
     return '0';
   }
 
-  const lovelace = BigInt(list[0].balance || '0');
+  const lovelace = BigInt(
+    (isStakeAddr ? (list[0].total_balance || list[0].controlled_total_stake) : list[0].balance) || '0'
+  );
   return formatUnits(lovelace, 6);
 }
 
