@@ -1,4 +1,4 @@
-import { SupportedChain } from './models';
+import { SupportedChain, COMMON_ASSET_ALIASES } from './models';
 
 export interface ChainInfo {
   id: SupportedChain;
@@ -493,6 +493,7 @@ async function fetchBaseTokens(
       { jsonrpc: '2.0', id: 1003, method: 'eth_call', params: [{ to: SDIEM_TOKEN_ADDR, data: `0x70a08231${cleanAddr}` }, 'latest'] }, // sDIEM balance
       { jsonrpc: '2.0', id: 1004, method: 'eth_call', params: [{ to: SDIEM_TOKEN_ADDR, data: `0x008cc262${cleanAddr}` }, 'latest'] }, // sDIEM USDC rewards
       { jsonrpc: '2.0', id: 1005, method: 'eth_call', params: [{ to: CSDIEM_TOKEN_ADDR, data: `0x70a08231${cleanAddr}` }, 'latest'] }, // csDIEM balance
+      { jsonrpc: '2.0', id: 1007, method: 'eth_call', params: [{ to: DIEM_TOKEN_ADDR, data: `0x9503b15c${cleanAddr}` }, 'latest'] }, // DIEM token contract native stakedInfos
     ];
 
     const stakingRes = await callBaseRpc(stakingPayload);
@@ -511,6 +512,20 @@ async function fetchBaseTokens(
     const sDiemUnits = getVal(1003);
     const sDiemUsdcRewardsUnits = getVal(1004);
     const csDiemUnits = getVal(1005);
+
+    // Check DIEM native contract direct staking (returns amountStaked, coolDownEnd, coolDownAmount)
+    let diemContractStakedUnits = 0n;
+    const diemStakedItem = Array.isArray(stakingRes) ? stakingRes.find((d: any) => d?.id === 1007) : null;
+    if (diemStakedItem?.result && typeof diemStakedItem.result === 'string' && diemStakedItem.result.length >= 194) {
+      try {
+        const hex = diemStakedItem.result.slice(2);
+        const amountStaked = BigInt('0x' + hex.slice(0, 64));
+        const coolDownAmount = BigInt('0x' + hex.slice(128, 192));
+        diemContractStakedUnits = amountStaked + coolDownAmount;
+      } catch {
+        // ignore parse error
+      }
+    }
 
     // If user holds csDIEM, convert shares to equivalent sDIEM (DIEM)
     let csDiemInSdiemUnits = 0n;
@@ -563,8 +578,8 @@ async function fetchBaseTokens(
       }
     }
 
-    // B. Aggregate DIEM (Liquid + Staked sDIEM + csDIEM)
-    const totalStakedDiem = sDiemUnits + csDiemInSdiemUnits;
+    // B. Aggregate DIEM (Liquid + Contract Staked + Staked sDIEM + csDIEM)
+    const totalStakedDiem = sDiemUnits + csDiemInSdiemUnits + diemContractStakedUnits;
     if (totalStakedDiem > 0n) {
       const liquidDiemUnits = rawTokenUnits.get('diem') || 0n;
       const finalDiemUnits = liquidDiemUnits + totalStakedDiem;
@@ -755,12 +770,44 @@ async function fetchSuiBalance(address: string): Promise<string> {
   return formatUnits(totalMist, 9);
 }
 
+export interface OnChainBalanceResult {
+  assetId: string;
+  symbol: string;
+  name?: string;
+  quantity: string;
+  network?: string;
+  coingeckoId?: string;
+  iconUrl?: string;
+}
+
+export interface CardanoAccountResult {
+  adaQuantity: string;
+  assets: OnChainBalanceResult[];
+}
+
+function decodeCardanoAssetName(hex: string): string {
+  if (!hex) return '';
+  try {
+    let str = '';
+    for (let i = 0; i < hex.length; i += 2) {
+      const code = parseInt(hex.substring(i, i + 2), 16);
+      if (code >= 32 && code <= 126) {
+        str += String.fromCharCode(code);
+      }
+    }
+    return str.trim() || hex;
+  } catch {
+    return hex;
+  }
+}
+
 /**
- * Cardano ADA balance fetcher.
+ * Cardano ADA & Native Tokens fetcher.
  * Uses same-origin serverless proxy /api/cardano-balance (to bypass browser CORS restrictions),
  * and falls back to direct Koios in non-browser / Node environments.
+ * Automatically aggregates wallet-wide delegated stake, rewards, and fungible native assets.
  */
-async function fetchCardanoBalance(address: string): Promise<string> {
+export async function fetchCardanoAccount(address: string): Promise<CardanoAccountResult> {
   const cleanAddr = address.trim();
 
   // 1. Try same-origin serverless endpoint if running in browser
@@ -770,7 +817,46 @@ async function fetchCardanoBalance(address: string): Promise<string> {
       if (res.ok) {
         const data = await res.json();
         const lovelace = BigInt(data.lovelace || data.balance || '0');
-        return formatUnits(lovelace, 6);
+        const adaQuantity = formatUnits(lovelace, 6);
+
+        const assetResults: OnChainBalanceResult[] = [];
+        if (Array.isArray(data.assets)) {
+          for (const item of data.assets) {
+            const rawQty = BigInt(item.quantity || '0');
+            if (rawQty <= 0n) continue;
+            const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
+            const formattedQty = formatUnits(rawQty, decimals);
+
+            const decodedSymbol = item.assetName || decodeCardanoAssetName(item.assetNameHex || '');
+            const cleanSymbol = decodedSymbol.trim().toUpperCase() || 'TOKEN';
+            const aliasKey = decodedSymbol.trim().toLowerCase();
+            const known = COMMON_ASSET_ALIASES[aliasKey] || COMMON_ASSET_ALIASES[item.policyId.toLowerCase()];
+
+            if (known) {
+              assetResults.push({
+                assetId: known.id,
+                symbol: known.symbol,
+                name: known.name,
+                quantity: formattedQty,
+                network: 'Cardano',
+                coingeckoId: known.coingeckoId,
+                iconUrl: known.iconUrl,
+              });
+            } else {
+              const safeSymbolId = cleanSymbol.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+              const assetId = `cardano-${item.policyId.slice(0, 8)}-${safeSymbolId}`;
+              assetResults.push({
+                assetId,
+                symbol: cleanSymbol,
+                name: cleanSymbol,
+                quantity: formattedQty,
+                network: 'Cardano',
+              });
+            }
+          }
+        }
+
+        return { adaQuantity, assets: assetResults };
       }
     } catch {
       // Fallback to direct request
@@ -779,42 +865,175 @@ async function fetchCardanoBalance(address: string): Promise<string> {
 
   // 2. Direct Koios REST call (works in Node.js / serverless / tests)
   const isStakeAddr = cleanAddr.startsWith('stake1');
-  const endpoint = isStakeAddr
-    ? 'https://api.koios.rest/api/v1/account_info'
-    : 'https://api.koios.rest/api/v1/address_info';
-  const payload = isStakeAddr
-    ? { _stake_addresses: [cleanAddr] }
-    : { _addresses: [cleanAddr] };
+  let lovelaceStr = '0';
+  const rawAssets: Array<{ policyId: string; assetNameHex: string; assetName: string; decimals: number; quantity: string }> = [];
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  if (isStakeAddr) {
+    const [acctRes, assetsRes] = await Promise.all([
+      fetch('https://api.koios.rest/api/v1/account_info', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _stake_addresses: [cleanAddr] }),
+      }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch('https://api.koios.rest/api/v1/account_assets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _stake_addresses: [cleanAddr] }),
+      }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    ]);
 
-  if (!res.ok) {
-    throw new Error(`Cardano Koios API error (${res.status})`);
+    const acct = Array.isArray(acctRes) && acctRes.length > 0 ? acctRes[0] : null;
+    lovelaceStr = acct ? (acct.total_balance || acct.controlled_total_stake || '0') : '0';
+
+    if (Array.isArray(assetsRes)) {
+      for (const item of assetsRes) {
+        const qty = String(item.quantity || '0');
+        if (qty === '0') continue;
+        const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
+        if (qty === '1' && decimals === 0) continue; // Skip NFTs
+
+        rawAssets.push({
+          policyId: item.policy_id,
+          assetNameHex: item.asset_name,
+          assetName: decodeCardanoAssetName(item.asset_name),
+          decimals,
+          quantity: qty,
+        });
+      }
+    }
+  } else {
+    const addrRes = await fetch('https://api.koios.rest/api/v1/address_info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _addresses: [cleanAddr] }),
+    });
+
+    if (addrRes.ok) {
+      const addrList = await addrRes.json();
+      if (Array.isArray(addrList) && addrList.length > 0) {
+        const addrInfo = addrList[0];
+        const stakeAddress = addrInfo.stake_address;
+        lovelaceStr = addrInfo.balance || '0';
+
+        if (stakeAddress) {
+          const [acctRes, assetsRes] = await Promise.all([
+            fetch('https://api.koios.rest/api/v1/account_info', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ _stake_addresses: [stakeAddress] }),
+            }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+            fetch('https://api.koios.rest/api/v1/account_assets', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ _stake_addresses: [stakeAddress] }),
+            }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          ]);
+
+          const acct = Array.isArray(acctRes) && acctRes.length > 0 ? acctRes[0] : null;
+          if (acct && acct.total_balance) {
+            lovelaceStr = acct.total_balance;
+          }
+
+          if (Array.isArray(assetsRes) && assetsRes.length > 0) {
+            for (const item of assetsRes) {
+              const qty = String(item.quantity || '0');
+              if (qty === '0') continue;
+              const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
+              if (qty === '1' && decimals === 0) continue;
+
+              rawAssets.push({
+                policyId: item.policy_id,
+                assetNameHex: item.asset_name,
+                assetName: decodeCardanoAssetName(item.asset_name),
+                decimals,
+                quantity: qty,
+              });
+            }
+          }
+        }
+
+        if (rawAssets.length === 0 && Array.isArray(addrInfo.utxo_set)) {
+          const aggMap = new Map<string, { policyId: string; assetNameHex: string; decimals: number; quantity: bigint }>();
+          for (const utxo of addrInfo.utxo_set) {
+            if (!Array.isArray(utxo.asset_list)) continue;
+            for (const item of utxo.asset_list) {
+              const key = `${item.policy_id}:${item.asset_name}`;
+              const current = aggMap.get(key);
+              const itemQty = BigInt(item.quantity || '0');
+              if (current) {
+                current.quantity += itemQty;
+              } else {
+                aggMap.set(key, {
+                  policyId: item.policy_id,
+                  assetNameHex: item.asset_name,
+                  decimals: typeof item.decimals === 'number' ? item.decimals : 0,
+                  quantity: itemQty,
+                });
+              }
+            }
+          }
+
+          for (const item of aggMap.values()) {
+            const qtyStr = item.quantity.toString();
+            if (qtyStr === '0') continue;
+            if (qtyStr === '1' && item.decimals === 0) continue;
+
+            rawAssets.push({
+              policyId: item.policyId,
+              assetNameHex: item.assetNameHex,
+              assetName: decodeCardanoAssetName(item.assetNameHex),
+              decimals: item.decimals,
+              quantity: qtyStr,
+            });
+          }
+        }
+      }
+    }
   }
 
-  const list = await res.json();
-  if (!Array.isArray(list) || list.length === 0) {
-    return '0';
+  const adaLovelace = BigInt(lovelaceStr || '0');
+  const adaQuantity = formatUnits(adaLovelace, 6);
+
+  const assetResults: OnChainBalanceResult[] = [];
+  for (const item of rawAssets) {
+    const rawQty = BigInt(item.quantity || '0');
+    if (rawQty <= 0n) continue;
+    const formattedQty = formatUnits(rawQty, item.decimals);
+
+    const decodedSymbol = item.assetName || decodeCardanoAssetName(item.assetNameHex);
+    const cleanSymbol = decodedSymbol.trim().toUpperCase() || 'TOKEN';
+    const aliasKey = decodedSymbol.trim().toLowerCase();
+    const known = COMMON_ASSET_ALIASES[aliasKey] || COMMON_ASSET_ALIASES[item.policyId.toLowerCase()];
+
+    if (known) {
+      assetResults.push({
+        assetId: known.id,
+        symbol: known.symbol,
+        name: known.name,
+        quantity: formattedQty,
+        network: 'Cardano',
+        coingeckoId: known.coingeckoId,
+        iconUrl: known.iconUrl,
+      });
+    } else {
+      const safeSymbolId = cleanSymbol.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      const assetId = `cardano-${item.policyId.slice(0, 8)}-${safeSymbolId}`;
+      assetResults.push({
+        assetId,
+        symbol: cleanSymbol,
+        name: cleanSymbol,
+        quantity: formattedQty,
+        network: 'Cardano',
+      });
+    }
   }
 
-  const lovelace = BigInt(
-    (isStakeAddr ? (list[0].total_balance || list[0].controlled_total_stake) : list[0].balance) || '0'
-  );
-  return formatUnits(lovelace, 6);
+  return { adaQuantity, assets: assetResults };
 }
 
-export interface OnChainBalanceResult {
-  assetId: string;
-  symbol: string;
-  name?: string;
-  quantity: string;
-  network?: string;
-  coingeckoId?: string;
-  iconUrl?: string;
+export async function fetchCardanoBalance(address: string): Promise<string> {
+  const acct = await fetchCardanoAccount(address);
+  return acct.adaQuantity;
 }
 
 /**
@@ -901,12 +1120,19 @@ export async function fetchOnChainBalances(
     }
 
     case 'cardano': {
-      const adaQty = await fetchCardanoBalance(cleanAddr);
+      const cardanoData = await fetchCardanoAccount(cleanAddr);
       results.push({
         assetId: 'cardano',
         symbol: 'ADA',
-        quantity: adaQty,
+        name: 'Cardano',
+        quantity: cardanoData.adaQuantity,
+        network: 'Cardano',
+        coingeckoId: 'cardano',
+        iconUrl: 'https://coin-images.coingecko.com/coins/images/975/thumb/cardano.png',
       });
+      for (const asset of cardanoData.assets) {
+        results.push(asset);
+      }
       break;
     }
   }

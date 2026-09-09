@@ -279,4 +279,18 @@ export const COMMON_ASSET_ALIASES: Record<string, CustomAssetMeta> = {
   arb: { id: 'arbitrum', symbol: 'ARB', name: 'Arbitrum', coingeckoId: 'arbitrum', iconUrl: 'https://coin-images.coingecko.com/coins/images/16547/thumb/arbitrum_logo.png' },
   op: { id: 'optimism', symbol: 'OP', name: 'Optimism', coingeckoId: 'optimism', iconUrl: 'https://coin-images.coingecko.com/coins/images/25244/thumb/Optimism.png' },
   ton: { id: 'the-open-network', symbol: 'TON', name: 'Toncoin', coingeckoId: 'the-open-network', iconUrl: 'https://coin-images.coingecko.com/coins/images/17980/thumb/ton_symbol.png' },
+  // Popular Cardano Native Tokens
+  snek: { id: 'snek', symbol: 'SNEK', name: 'Snek', network: 'Cardano', coingeckoId: 'snek', iconUrl: 'https://coin-images.coingecko.com/coins/images/30372/thumb/snek.png' },
+  min: { id: 'minswap', symbol: 'MIN', name: 'Minswap', network: 'Cardano', coingeckoId: 'minswap', iconUrl: 'https://coin-images.coingecko.com/coins/images/24185/thumb/min.png' },
+  minswap: { id: 'minswap', symbol: 'MIN', name: 'Minswap', network: 'Cardano', coingeckoId: 'minswap', iconUrl: 'https://coin-images.coingecko.com/coins/images/24185/thumb/min.png' },
+  iag: { id: 'iagon', symbol: 'IAG', name: 'Iagon', network: 'Cardano', coingeckoId: 'iagon', iconUrl: 'https://coin-images.coingecko.com/coins/images/17231/thumb/iagon.png' },
+  iagon: { id: 'iagon', symbol: 'IAG', name: 'Iagon', network: 'Cardano', coingeckoId: 'iagon', iconUrl: 'https://coin-images.coingecko.com/coins/images/17231/thumb/iagon.png' },
+  wmt: { id: 'world-mobile-token', symbol: 'WMTX', name: 'World Mobile Token', network: 'Cardano', coingeckoId: 'world-mobile-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/18318/thumb/WMTX_Icon_Round_Navy-200.png' },
+  wmtx: { id: 'world-mobile-token', symbol: 'WMTX', name: 'World Mobile Token', network: 'Cardano', coingeckoId: 'world-mobile-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/18318/thumb/WMTX_Icon_Round_Navy-200.png' },
+  djed: { id: 'djed', symbol: 'DJED', name: 'Djed', network: 'Cardano', coingeckoId: 'djed', iconUrl: 'https://coin-images.coingecko.com/coins/images/28830/thumb/djed.png' },
+  indy: { id: 'indigoprotocol', symbol: 'INDY', name: 'Indigo Protocol', network: 'Cardano', coingeckoId: 'indigo-protocol', iconUrl: 'https://coin-images.coingecko.com/coins/images/28308/thumb/INDY_logo_mark_300x300.png' },
+  lenfi: { id: 'lenfi', symbol: 'LENFI', name: 'Lenfi', network: 'Cardano', coingeckoId: 'lenfi', iconUrl: 'https://coin-images.coingecko.com/coins/images/33580/thumb/lenfi.png' },
+  night: { id: 'midnight-night', symbol: 'NIGHT', name: 'Midnight', network: 'Cardano', coingeckoId: 'midnight', iconUrl: 'https://coin-images.coingecko.com/coins/images/38600/thumb/night.png' },
+  hosky: { id: 'hosky', symbol: 'HOSKY', name: 'Hosky Token', network: 'Cardano', coingeckoId: 'hosky-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/21034/thumb/hosky.png' },
+  copi: { id: 'copi', symbol: 'COPI', name: 'Cornucopias', network: 'Cardano', coingeckoId: 'cornucopias', iconUrl: 'https://coin-images.coingecko.com/coins/images/22194/thumb/copi.png' },
 };

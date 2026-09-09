@@ -225,5 +225,18 @@ describe('Live RPC Node Connection Test', () => {
     expect(diem?.symbol).toBe('DIEM');
     expect(parseFloat(diem?.quantity || '0')).toBeGreaterThan(100);
   }, 20000);
+
+  it('includes wallet-wide staking and native tokens in Cardano balance', async () => {
+    const balances = await fetchOnChainBalances('cardano', 'addr1q8xhrztpjl5fgatyu5zdzpdelytx6x3uyucqt5f0m0zkvr63zfhyjf75y0puvpwvdjskmfeqsufka5h3vfvw70cagyesxpv5el');
+    const ada = balances.find((b) => b.assetId === 'cardano');
+    expect(ada).toBeDefined();
+    expect(ada?.symbol).toBe('ADA');
+    expect(parseFloat(ada?.quantity || '0')).toBeGreaterThan(10);
+
+    // Native token NIGHT is held in this wallet
+    const night = balances.find((b) => b.symbol === 'NIGHT');
+    expect(night).toBeDefined();
+    expect(parseFloat(night?.quantity || '0')).toBeGreaterThan(10);
+  }, 20000);
 });
 
