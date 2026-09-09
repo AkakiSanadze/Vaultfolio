@@ -312,7 +312,7 @@ class StateStore {
   private startTimers(): void {
     this.stopTimers();
 
-    // Auto-lock countdown tick every second
+    // Auto-lock countdown tick every second (updates DOM directly without re-rendering the page)
     this.autoLockInterval = window.setInterval(() => {
       if (!this.state.isUnlocked || !this.state.vault) return;
 
@@ -322,10 +322,15 @@ class StateStore {
 
       this.state.autoLockCountdownSec = remainingSec;
 
+      const timerEl = document.getElementById('autolock-countdown-display');
+      if (timerEl) {
+        const m = Math.floor(remainingSec / 60);
+        const s = (remainingSec % 60).toString().padStart(2, '0');
+        timerEl.textContent = `${m}:${s}`;
+      }
+
       if (remainingSec <= 0) {
         this.lockVault(true);
-      } else {
-        this.notify();
       }
     }, 1000);
 
@@ -660,10 +665,33 @@ class StateStore {
     const chainConfig = CHAINS_CONFIG[account.chain];
     const shortAddr = shortenAddress(account.address);
 
-    const onChainBalances = await fetchOnChainBalances(account.chain, account.address);
+    const extraContracts: string[] = [];
+    if (account.notes) {
+      const matches = account.notes.match(/0x[a-fA-F0-9]{40}/g) || [];
+      for (const m of matches) {
+        if (m.toLowerCase() !== account.address.toLowerCase()) {
+          extraContracts.push(m);
+        }
+      }
+    }
+
+    const onChainBalances = await fetchOnChainBalances(account.chain, account.address, extraContracts);
     let changeCount = 0;
 
     for (const item of onChainBalances) {
+      // Register custom asset metadata if discovered
+      if (item.name && item.symbol && (!this.state.vault.customAssets || !this.state.vault.customAssets[item.assetId])) {
+        if (!this.state.vault.customAssets) this.state.vault.customAssets = {};
+        this.state.vault.customAssets[item.assetId] = {
+          id: item.assetId,
+          symbol: item.symbol,
+          name: item.name,
+          network: item.network,
+          coingeckoId: item.coingeckoId,
+          iconUrl: item.iconUrl,
+        };
+      }
+
       const currentBalDecimal = getAccountAssetBalance(this.state.vault, account.id, item.assetId);
       const targetBalDecimal = new Decimal(item.quantity);
       const diff = targetBalDecimal.minus(currentBalDecimal);

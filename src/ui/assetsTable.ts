@@ -65,7 +65,7 @@ export function renderAssetsTable(
               <div class="asset-icon-wrapper">
                 ${
                   asset.iconUrl
-                    ? `<img src="${asset.iconUrl}" alt="${asset.symbol}" class="asset-icon-img" loading="lazy" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';" />
+                    ? `<img src="${asset.iconUrl}" alt="${asset.symbol}" class="asset-icon-img" loading="lazy" />
                        <div class="asset-icon-placeholder" style="display: none; background-color: ${color}20; color: ${color}; border-color: ${color}40;">
                          ${asset.symbol.slice(0, 3)}
                        </div>`
@@ -178,6 +178,17 @@ export function renderAssetsTable(
       const currentPrice = (e.currentTarget as HTMLElement).dataset.price || '0';
       if (assetId) {
         onManualPriceClick(assetId, currentPrice);
+      }
+    });
+  });
+
+  // Attach image error handlers without CSP inline script violations
+  container.querySelectorAll<HTMLImageElement>('.asset-icon-img').forEach((img) => {
+    img.addEventListener('error', () => {
+      img.style.display = 'none';
+      const placeholder = img.nextElementSibling as HTMLElement;
+      if (placeholder) {
+        placeholder.style.display = 'flex';
       }
     });
   });

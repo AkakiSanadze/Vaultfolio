@@ -315,31 +315,131 @@ async function fetchEvmNativeBalance(rpcUrl: string, address: string): Promise<s
   return formatUnits(weiBigInt, 18);
 }
 
+export interface BaseTokenDef {
+  id: string;
+  symbol: string;
+  name: string;
+  address: string;
+  decimals: number;
+  coingeckoId: string;
+  iconUrl?: string;
+}
+
+export const BASE_ERC20_TOKENS: BaseTokenDef[] = [
+  { id: 'usd-coin-base', symbol: 'USDC', name: 'USD Coin (Base)', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6, coingeckoId: 'usd-coin', iconUrl: 'https://coin-images.coingecko.com/asset_platforms/images/131/thumb/base.png' },
+  { id: 'weth-base', symbol: 'WETH', name: 'Wrapped Ether', address: '0x4200000000000000000000000000000000000006', decimals: 18, coingeckoId: 'weth', iconUrl: 'https://coin-images.coingecko.com/coins/images/2518/thumb/weth.png' },
+  { id: 'cbbtc-base', symbol: 'cbBTC', name: 'Coinbase Wrapped BTC', address: '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf', decimals: 8, coingeckoId: 'coinbase-wrapped-btc', iconUrl: 'https://coin-images.coingecko.com/coins/images/39934/thumb/cbbtc.webp' },
+  { id: 'cbeth-base', symbol: 'cbETH', name: 'Coinbase Wrapped Staked ETH', address: '0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22', decimals: 18, coingeckoId: 'coinbase-wrapped-staked-eth', iconUrl: 'https://coin-images.coingecko.com/coins/images/27008/thumb/cbeth.png' },
+  { id: 'aero', symbol: 'AERO', name: 'Aerodrome Finance', address: '0x940181a94A35A4569E4529A3CDfB74e38FD98631', decimals: 18, coingeckoId: 'aerodrome-finance', iconUrl: 'https://coin-images.coingecko.com/coins/images/31745/thumb/aerodrome.png' },
+  { id: 'degen-base', symbol: 'DEGEN', name: 'Degen (Base)', address: '0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed', decimals: 18, coingeckoId: 'degen-base', iconUrl: 'https://coin-images.coingecko.com/coins/images/34515/thumb/android-chrome-512x512.png' },
+  { id: 'brett', symbol: 'BRETT', name: 'Based Brett', address: '0x532f27101965dd16442E59d40670FaF5eBB142E4', decimals: 18, coingeckoId: 'based-brett', iconUrl: 'https://coin-images.coingecko.com/coins/images/35529/thumb/BRETT_LOGO_200x200.png' },
+  { id: 'toshi', symbol: 'TOSHI', name: 'Toshi', address: '0xAC1Bd2486aAf3B5C0fc3Fd868558b082a531B2B4', decimals: 18, coingeckoId: 'toshi', iconUrl: 'https://coin-images.coingecko.com/coins/images/31227/thumb/toshi.png' },
+  { id: 'virtual', symbol: 'VIRTUAL', name: 'Virtuals Protocol', address: '0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b', decimals: 18, coingeckoId: 'virtual-protocol', iconUrl: 'https://coin-images.coingecko.com/coins/images/33457/thumb/virtual.png' },
+  { id: 'wsteth-base', symbol: 'wstETH', name: 'Lido Wrapped Staked ETH', address: '0xc1CBa3fCea344f92D9239c08C0568f6F2F0ee452', decimals: 18, coingeckoId: 'wrapped-steth', iconUrl: 'https://coin-images.coingecko.com/coins/images/18834/thumb/wstETH.png' },
+  { id: 'reth-base', symbol: 'rETH', name: 'Rocket Pool ETH', address: '0xB6Fe221Fe9EeF5aBa221c348bA20A1Bf5e73624c', decimals: 18, coingeckoId: 'rocket-pool-eth', iconUrl: 'https://coin-images.coingecko.com/coins/images/20764/thumb/reth.png' },
+  { id: 'weeth-base', symbol: 'weETH', name: 'Wrapped eETH', address: '0x04C0599Ae5A44757c0af6F9eC3b93da8976c150A', decimals: 18, coingeckoId: 'wrapped-eeth', iconUrl: 'https://coin-images.coingecko.com/coins/images/33934/thumb/weETH.png' },
+  { id: 'ezeth-base', symbol: 'ezETH', name: 'Renzo Restaked ETH', address: '0x2416092f143378750bb29b79eD961ab195CcEea5', decimals: 18, coingeckoId: 'renzo-restaked-eth', iconUrl: 'https://coin-images.coingecko.com/coins/images/34685/thumb/ezETH.png' },
+  { id: 'usdbc-base', symbol: 'USDbC', name: 'Bridged USD Coin (Base)', address: '0xd9aAEc86B65D86f6A7B5B1b0c42FFA531710b6CA', decimals: 6, coingeckoId: 'bridged-usd-coin-base', iconUrl: 'https://coin-images.coingecko.com/coins/images/6319/thumb/usdc.png' },
+  { id: 'dai', symbol: 'DAI', name: 'Dai Stablecoin', address: '0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb', decimals: 18, coingeckoId: 'dai', iconUrl: 'https://coin-images.coingecko.com/coins/images/9956/thumb/Badge_Dai.png' },
+  { id: 'eurc-base', symbol: 'EURC', name: 'Euro Coin (Base)', address: '0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42', decimals: 6, coingeckoId: 'euro-coin', iconUrl: 'https://coin-images.coingecko.com/coins/images/26045/thumb/EURC.png' },
+  { id: 'well', symbol: 'WELL', name: 'Moonwell', address: '0xA88594D404727625A9437C3f886C7643872296AE', decimals: 18, coingeckoId: 'moonwell', iconUrl: 'https://coin-images.coingecko.com/coins/images/26105/thumb/WELL.png' },
+  { id: 'seam', symbol: 'SEAM', name: 'Seamless Protocol', address: '0x1C7a4804E2eC785291664F039d1907734c984766', decimals: 18, coingeckoId: 'seamless-protocol', iconUrl: 'https://coin-images.coingecko.com/coins/images/33534/thumb/seam.png' },
+  { id: 'extra', symbol: 'EXTRA', name: 'Extra Finance', address: '0x6f9bb499b922d99d1fa435cfd374495c024d67e5', decimals: 18, coingeckoId: 'extra-finance', iconUrl: 'https://coin-images.coingecko.com/coins/images/30248/thumb/extra.png' },
+  { id: 'moxie', symbol: 'MOXIE', name: 'Moxie', address: '0x8C9037D1Ef5c6D1f6816278C7AAF5491d24CD527', decimals: 18, coingeckoId: 'moxie', iconUrl: 'https://coin-images.coingecko.com/coins/images/39474/thumb/moxie.png' },
+  { id: 'clanker', symbol: 'CLANKER', name: 'Clanker', address: '0x1bc0c42215582d5A085795f4baDbaC3ff36d1Bcb', decimals: 18, coingeckoId: 'token-bot', iconUrl: 'https://coin-images.coingecko.com/coins/images/51441/thumb/clanker.png' },
+  { id: 'keycat', symbol: 'KEYCAT', name: 'Keyboard Cat', address: '0x9a26F5433671751C3276a065f57e5a02D2817973', decimals: 18, coingeckoId: 'keyboard-cat', iconUrl: 'https://coin-images.coingecko.com/coins/images/36528/thumb/keycat.png' },
+  { id: 'higher', symbol: 'HIGHER', name: 'Higher', address: '0x0578d8A44db98B23BF096A382e016e29a5CE0ffe', decimals: 18, coingeckoId: 'higher', iconUrl: 'https://coin-images.coingecko.com/coins/images/36440/thumb/higher.png' },
+  { id: 'miggles', symbol: 'MIGGLES', name: 'Mister Miggles', address: '0xB1a03E34f03Aa7a7f42f567B5478065A683610B7', decimals: 18, coingeckoId: 'mr-miggles', iconUrl: 'https://coin-images.coingecko.com/coins/images/39276/thumb/miggles.png' },
+  { id: 'tybg', symbol: 'TYBG', name: 'Base God', address: '0x0d97F261b1e88845184f678e2d1e7a98D9FD38dE', decimals: 18, coingeckoId: 'base-god', iconUrl: 'https://coin-images.coingecko.com/coins/images/34360/thumb/tybg.png' },
+  { id: 'tbtc', symbol: 'tBTC', name: 'tBTC v2', address: '0x236aa50979D5f3De3Bd1Eeb40E81137F22ab794b', decimals: 18, coingeckoId: 'tbtc', iconUrl: 'https://coin-images.coingecko.com/coins/images/11224/thumb/tBTC.png' },
+  { id: 'link', symbol: 'LINK', name: 'Chainlink', address: '0x88Fb150BDc53A65fe94Dea0c9BA0a6dAf8C6e196', decimals: 18, coingeckoId: 'chainlink', iconUrl: 'https://coin-images.coingecko.com/coins/images/877/thumb/chainlink-new-logo.png' },
+  { id: 'snx', symbol: 'SNX', name: 'Synthetix', address: '0x22e6966B799c4D5B13BE962E1D117b56327FDa66', decimals: 18, coingeckoId: 'havven', iconUrl: 'https://coin-images.coingecko.com/coins/images/3406/thumb/SNX.png' },
+  { id: 'uni', symbol: 'UNI', name: 'Uniswap', address: '0x6fC97034870c5ff4fDce70A06Bbe346Eb9dD1743', decimals: 18, coingeckoId: 'uniswap', iconUrl: 'https://coin-images.coingecko.com/coins/images/12504/thumb/uniswap-uni.png' },
+  { id: 'pepe', symbol: 'PEPE', name: 'Pepe', address: '0x5282143FddD3035D5BC67Ef065F66Ca901158652', decimals: 18, coingeckoId: 'pepe', iconUrl: 'https://coin-images.coingecko.com/coins/images/29850/thumb/pepe-token.jpeg' }
+];
+
 /**
- * Base ERC-20 USDC balance fetcher using eth_call
+ * Helper to query multiple Base ERC-20 token balances in batches of 10
  */
-async function fetchBaseUsdcBalance(address: string): Promise<string> {
-  const usdcBaseContract = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+async function fetchBaseTokens(
+  address: string,
+  extraContracts: string[] = []
+): Promise<OnChainBalanceResult[]> {
   const cleanAddr = address.toLowerCase().replace(/^0x/, '').padStart(64, '0');
   const dataPayload = `0x70a08231${cleanAddr}`;
 
-  const res = await fetch('https://mainnet.base.org', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const allTokens = [...BASE_ERC20_TOKENS];
+  const existingAddrs = new Set(allTokens.map((t) => t.address.toLowerCase()));
+
+  for (const contract of extraContracts) {
+    const norm = contract.toLowerCase().trim();
+    if (/^0x[a-f0-9]{40}$/.test(norm) && !existingAddrs.has(norm)) {
+      existingAddrs.add(norm);
+      allTokens.push({
+        id: `custom-${norm.slice(2, 10)}`,
+        symbol: 'TOKEN',
+        name: `Custom Token (${norm.slice(0, 6)}...)`,
+        address: norm,
+        decimals: 18,
+        coingeckoId: '',
+      });
+    }
+  }
+
+  const results: OnChainBalanceResult[] = [];
+  const chunkSize = 10; // Base RPC enforces maximum 10 calls in 1 batch
+
+  for (let i = 0; i < allTokens.length; i += chunkSize) {
+    const chunk = allTokens.slice(i, i + chunkSize);
+    const payload = chunk.map((t, idx) => ({
       jsonrpc: '2.0',
+      id: i + idx,
       method: 'eth_call',
-      params: [{ to: usdcBaseContract, data: dataPayload }, 'latest'],
-      id: 2,
-    }),
-  });
+      params: [{ to: t.address, data: dataPayload }, 'latest'],
+    }));
 
-  if (!res.ok) return '0';
-  const data = await res.json();
-  if (data.error || !data.result) return '0';
+    try {
+      const res = await fetch('https://mainnet.base.org', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
-  const rawUnits = BigInt(data.result);
-  return formatUnits(rawUnits, 6);
+      if (!res.ok) continue;
+      const batchRes = await res.json();
+      if (!Array.isArray(batchRes)) continue;
+
+      for (const item of batchRes) {
+        if (!item.result || item.result === '0x' || item.result === '0x0') continue;
+        try {
+          const rawUnits = BigInt(item.result);
+          if (rawUnits > 0n) {
+            const token = allTokens[item.id];
+            if (token) {
+              const formatted = formatUnits(rawUnits, token.decimals);
+              if (parseFloat(formatted) > 0) {
+                results.push({
+                  assetId: token.id,
+                  symbol: token.symbol,
+                  name: token.name,
+                  quantity: formatted,
+                  network: 'Base',
+                  coingeckoId: token.coingeckoId,
+                  iconUrl: token.iconUrl,
+                });
+              }
+            }
+          }
+        } catch {
+          // ignore parsing error
+        }
+      }
+    } catch {
+      // non-fatal batch failure
+    }
+  }
+
+  return results;
 }
 
 async function fetchCosmosEndpoint(endpoint: string): Promise<any> {
@@ -511,8 +611,11 @@ async function fetchCardanoBalance(address: string): Promise<string> {
 export interface OnChainBalanceResult {
   assetId: string;
   symbol: string;
+  name?: string;
   quantity: string;
   network?: string;
+  coingeckoId?: string;
+  iconUrl?: string;
 }
 
 /**
@@ -520,7 +623,8 @@ export interface OnChainBalanceResult {
  */
 export async function fetchOnChainBalances(
   chain: SupportedChain,
-  address: string
+  address: string,
+  extraContracts: string[] = []
 ): Promise<OnChainBalanceResult[]> {
   const results: OnChainBalanceResult[] = [];
   const cleanAddr = address.trim();
@@ -541,21 +645,17 @@ export async function fetchOnChainBalances(
       results.push({
         assetId: 'ethereum-base',
         symbol: 'ETH',
+        name: 'Ethereum (Base)',
         quantity: ethQty,
         network: 'Base',
       });
 
-      // Also check Base USDC token balance
+      // Fetch all Base ERC-20 tokens (30+ popular tokens + any extra contract addresses)
       try {
-        const usdcQty = await fetchBaseUsdcBalance(cleanAddr);
-        results.push({
-          assetId: 'usd-coin-base',
-          symbol: 'USDC',
-          quantity: usdcQty,
-          network: 'Base',
-        });
-      } catch {
-        // Non-fatal if USDC lookup fails
+        const tokens = await fetchBaseTokens(cleanAddr, extraContracts);
+        results.push(...tokens);
+      } catch (err) {
+        console.warn('Failed to fetch Base ERC-20 tokens', err);
       }
       break;
     }

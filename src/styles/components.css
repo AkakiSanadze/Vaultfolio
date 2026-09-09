@@ -139,6 +139,8 @@
   overflow-x: auto;
   position: relative;
   border-radius: var(--radius-lg);
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .table-modern {

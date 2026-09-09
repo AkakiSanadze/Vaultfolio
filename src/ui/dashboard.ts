@@ -15,6 +15,11 @@ let donutChartInstance: DonutChart | null = null;
 export function renderDashboard(container: HTMLElement, state: AppState): void {
   if (!state.vault) return;
 
+  // Preserve scroll positions before re-rendering
+  const holdingsScrollLeft = container.querySelector('#holdings-table-mount .table-container')?.scrollLeft || 0;
+  const txScrollLeft = container.querySelector('#transactions-table-mount .table-container')?.scrollLeft || 0;
+  const prevScrollY = window.scrollY;
+
   const { vault, prices, isMasked, isPro, priceStatus, autoLockCountdownSec, isSaving } = state;
   const currency = vault.settings.currency;
   const summary = calculatePortfolioSummary(vault, prices);
@@ -77,7 +82,7 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
               <circle cx="12" cy="12" r="10"></circle>
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
-            <span class="tabular-nums">${lockMinutes}:${lockSeconds}</span>
+            <span id="autolock-countdown-display" class="tabular-nums">${lockMinutes}:${lockSeconds}</span>
           </div>
 
           <!-- Privacy Mode Eye Toggle -->
@@ -345,6 +350,19 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
       isMasked,
       (id) => store.deleteTransaction(id)
     );
+  }
+
+  // Restore scroll positions so horizontal scrolling never snaps back
+  if (holdingsScrollLeft > 0) {
+    const el = container.querySelector('#holdings-table-mount .table-container');
+    if (el) el.scrollLeft = holdingsScrollLeft;
+  }
+  if (txScrollLeft > 0) {
+    const el = container.querySelector('#transactions-table-mount .table-container');
+    if (el) el.scrollLeft = txScrollLeft;
+  }
+  if (prevScrollY > 0 && Math.abs(window.scrollY - prevScrollY) > 5) {
+    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
   }
 
   // Initialize and draw HTML5 Canvas Donut Chart
