@@ -742,10 +742,13 @@ function setupBackupModal(): void {
     if (previewContainer) previewContainer.style.display = 'none';
     if (restoreConfirmBtn) restoreConfirmBtn.style.display = 'none';
 
+    const pasteInput = document.getElementById('backup-paste-input') as HTMLTextAreaElement | null;
     const file = fileInput.files?.[0];
-    if (!file) {
+    const pastedText = pasteInput?.value?.trim();
+
+    if (!file && !pastedText) {
       if (errorContainer) {
-        errorContainer.textContent = 'Please select a .vault file.';
+        errorContainer.textContent = 'Please select a .vault file or paste its content.';
         errorContainer.style.display = 'block';
       }
       return;
@@ -764,7 +767,7 @@ function setupBackupModal(): void {
     previewBtn.textContent = 'Verifying...';
 
     try {
-      const text = await file.text();
+      const text = file ? await file.text() : pastedText!;
       const preview = await validateAndPreviewBackup(text, password);
       verifiedBackupPayload = preview.backup;
 

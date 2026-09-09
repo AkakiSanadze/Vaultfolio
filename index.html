@@ -227,7 +227,13 @@
             <input type="text" name="username" value="vault-backup" autocomplete="username" style="display:none;" aria-hidden="true" tabindex="-1" />
             <div class="form-group">
               <label class="form-label" for="backup-file-input">Select .vault File</label>
-              <input type="file" id="backup-file-input" accept=".vault,.json" class="input-text" />
+              <input type="file" id="backup-file-input" class="input-text" />
+              <div class="input-help">Select any .vault or .json backup file from your device or iCloud.</div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="backup-paste-input">Or Paste Backup Content (Optional)</label>
+              <textarea id="backup-paste-input" class="textarea-modern" rows="2" placeholder='Paste {"format":"vaultfolio",...} if preferred'></textarea>
             </div>
 
             <div class="form-group">
