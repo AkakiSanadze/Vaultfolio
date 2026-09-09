@@ -157,4 +157,8 @@ export const STANDARD_PRIVACY_ASSETS: KnownAsset[] = [
   { id: 'avalanche-2', symbol: 'AVAX', name: 'Avalanche', coingeckoId: 'avalanche-2' },
   { id: 'chainlink', symbol: 'LINK', name: 'Chainlink', coingeckoId: 'chainlink' },
   { id: 'polkadot', symbol: 'DOT', name: 'Polkadot', coingeckoId: 'polkadot' },
+  { id: 'cosmos', symbol: 'ATOM', name: 'Cosmos', coingeckoId: 'cosmos' },
+  { id: 'sui', symbol: 'SUI', name: 'Sui', coingeckoId: 'sui' },
+  { id: 'venice-token', symbol: 'VVV', name: 'Venice Token', coingeckoId: 'venice-token' },
+  { id: 'diem', symbol: 'DIEM', name: 'Diem', coingeckoId: 'diem' },
 ];
