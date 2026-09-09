@@ -1,5 +1,12 @@
 import { store } from '../state/store';
-import { STANDARD_PRIVACY_ASSETS, TransactionType, AccountType } from '../core/models';
+import {
+  STANDARD_PRIVACY_ASSETS,
+  TransactionType,
+  AccountType,
+  CustomAssetMeta,
+  COMMON_ASSET_ALIASES,
+} from '../core/models';
+import { searchCoins, fetchSingleCoinPrice } from '../core/api';
 import { createBackupPayload, downloadBackupFile, validateAndPreviewBackup, restoreBackup } from '../core/backup';
 import { getVaultMetadata, getEncryptedRecord, clearVaultDatabase } from '../core/db';
 
@@ -49,14 +56,21 @@ function setupAddTransactionModal(): void {
   const typeSelect = document.getElementById('tx-type') as HTMLSelectElement;
   const toAccountGroup = document.getElementById('group-to-account') as HTMLElement;
   const assetSelect = document.getElementById('tx-asset') as HTMLSelectElement;
+  const customContainer = document.getElementById('custom-asset-container') as HTMLElement;
   const customAssetInput = document.getElementById('tx-custom-asset') as HTMLInputElement;
+  const customSelectedDiv = document.getElementById('custom-asset-selected') as HTMLElement;
+  const customResultsDiv = document.getElementById('custom-asset-results') as HTMLElement;
+  const priceInput = document.getElementById('tx-price') as HTMLInputElement;
+
+  let selectedCustomAsset: CustomAssetMeta | null = null;
+  let searchDebounceTimer: any = null;
 
   // Initialize asset dropdown
   if (assetSelect) {
     const assetOptions = STANDARD_PRIVACY_ASSETS.map(
       (a) => `<option value="${a.coingeckoId}">${a.name} (${a.symbol})</option>`
     ).join('');
-    assetSelect.innerHTML = assetOptions + `<option value="custom">+ Custom CoinGecko ID...</option>`;
+    assetSelect.innerHTML = assetOptions + `<option value="custom">+ Search & Add Any Coin (Custom Token)...</option>`;
   }
 
   typeSelect?.addEventListener('change', () => {
@@ -65,10 +79,129 @@ function setupAddTransactionModal(): void {
     }
   });
 
+  const autofillStandardPrice = async (coingeckoId: string) => {
+    const state = store.getState();
+    const cachedPrice = state.prices[coingeckoId]?.price;
+    if (cachedPrice && priceInput) {
+      priceInput.value = cachedPrice;
+    } else {
+      const live = await fetchSingleCoinPrice(coingeckoId, state.vault?.settings.currency || 'USD');
+      if (live && priceInput) {
+        priceInput.value = live.price;
+      }
+    }
+  };
+
   assetSelect?.addEventListener('change', () => {
-    if (customAssetInput) {
-      customAssetInput.style.display = assetSelect.value === 'custom' ? 'block' : 'none';
-      if (assetSelect.value === 'custom') customAssetInput.focus();
+    if (customContainer) {
+      const isCustom = assetSelect.value === 'custom';
+      customContainer.style.display = isCustom ? 'block' : 'none';
+      if (isCustom) {
+        customAssetInput?.focus();
+      } else {
+        selectedCustomAsset = null;
+        if (customSelectedDiv) customSelectedDiv.style.display = 'none';
+        if (customResultsDiv) customResultsDiv.style.display = 'none';
+        autofillStandardPrice(assetSelect.value);
+      }
+    }
+  });
+
+  // Live debounced search on custom asset input
+  customAssetInput?.addEventListener('input', () => {
+    clearTimeout(searchDebounceTimer);
+    const query = customAssetInput.value.trim();
+    if (!query || query.length < 1) {
+      if (customResultsDiv) customResultsDiv.style.display = 'none';
+      return;
+    }
+
+    searchDebounceTimer = setTimeout(async () => {
+      const results = await searchCoins(query);
+      if (!customResultsDiv) return;
+
+      if (results.length === 0) {
+        customResultsDiv.innerHTML = `
+          <div style="padding: 10px 12px; font-size: 0.78rem; color: var(--text-secondary); text-align: center;">
+            No direct matches found. You can still save with ID "<code>${query}</code>".
+          </div>
+        `;
+        customResultsDiv.style.display = 'block';
+        return;
+      }
+
+      customResultsDiv.innerHTML = results
+        .map(
+          (c) => `
+          <div class="asset-search-item" data-id="${c.id}" data-symbol="${c.symbol}" data-name="${c.name}" data-thumb="${c.thumb}">
+            ${c.thumb ? `<img src="${c.thumb}" class="asset-search-thumb" alt="${c.symbol}" />` : ''}
+            <div class="asset-search-info">
+              <span class="asset-search-name">${c.name} (${c.symbol})</span>
+              <span class="asset-search-meta">CoinGecko ID: ${c.id}</span>
+            </div>
+            ${c.marketCapRank ? `<span class="asset-search-badge">#${c.marketCapRank}</span>` : ''}
+          </div>
+        `
+        )
+        .join('');
+      customResultsDiv.style.display = 'block';
+    }, 250);
+  });
+
+  // Select custom coin from search dropdown
+  customResultsDiv?.addEventListener('click', async (e) => {
+    const item = (e.target as HTMLElement).closest('.asset-search-item') as HTMLElement;
+    if (!item) return;
+
+    const id = item.dataset.id || '';
+    const symbol = item.dataset.symbol || '';
+    const name = item.dataset.name || '';
+    const thumb = item.dataset.thumb || '';
+
+    selectedCustomAsset = {
+      id,
+      symbol,
+      name,
+      iconUrl: thumb,
+      coingeckoId: id,
+    };
+
+    customAssetInput.value = id;
+    customResultsDiv.style.display = 'none';
+
+    if (customSelectedDiv) {
+      customSelectedDiv.innerHTML = `
+        <div class="custom-asset-pill">
+          ${thumb ? `<img src="${thumb}" alt="${symbol}" />` : ''}
+          <div style="display: flex; flex-direction: column;">
+            <strong style="color: #ffffff;">${name} (${symbol})</strong>
+            <span style="font-size: 0.7rem; color: var(--text-muted); font-family: monospace;">CoinGecko ID: ${id}</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-custom" style="margin-left: auto; padding: 2px 8px; font-size: 0.72rem;">Change</button>
+        </div>
+      `;
+      customSelectedDiv.style.display = 'block';
+
+      customSelectedDiv.querySelector('#btn-clear-custom')?.addEventListener('click', () => {
+        selectedCustomAsset = null;
+        customSelectedDiv.style.display = 'none';
+        customAssetInput.value = '';
+        customAssetInput.focus();
+      });
+    }
+
+    // Fetch and autofill current unit price
+    const state = store.getState();
+    const live = await fetchSingleCoinPrice(id, state.vault?.settings.currency || 'USD');
+    if (live && priceInput && (!priceInput.value || priceInput.value === '0')) {
+      priceInput.value = live.price;
+    }
+  });
+
+  // Close search dropdown on outside click
+  document.addEventListener('click', (e) => {
+    if (!customContainer?.contains(e.target as Node)) {
+      if (customResultsDiv) customResultsDiv.style.display = 'none';
     }
   });
 
@@ -79,9 +212,47 @@ function setupAddTransactionModal(): void {
 
     const type = typeSelect.value as TransactionType;
     let assetId = assetSelect.value;
+
     if (assetId === 'custom') {
-      assetId = customAssetInput.value.trim().toLowerCase();
+      if (selectedCustomAsset) {
+        assetId = selectedCustomAsset.id;
+        await store.setCustomAssetMeta(assetId, selectedCustomAsset);
+      } else {
+        const rawText = customAssetInput.value.trim();
+        if (!rawText) {
+          alert('Please search for or enter a valid coin name, symbol, or CoinGecko ID.');
+          return;
+        }
+
+        const lower = rawText.toLowerCase();
+        // 1. Check known aliases (e.g. atom -> cosmos, vvv -> venice-token)
+        if (COMMON_ASSET_ALIASES[lower]) {
+          const alias = COMMON_ASSET_ALIASES[lower];
+          assetId = alias.id;
+          await store.setCustomAssetMeta(assetId, alias);
+          await store.setCustomAssetMeta(lower, alias);
+        } else {
+          // 2. Try online search to auto-resolve
+          const searchRes = await searchCoins(rawText);
+          if (searchRes.length > 0) {
+            const top = searchRes[0];
+            assetId = top.id;
+            const meta: CustomAssetMeta = {
+              id: top.id,
+              symbol: top.symbol,
+              name: top.name,
+              iconUrl: top.thumb,
+              coingeckoId: top.id,
+            };
+            await store.setCustomAssetMeta(assetId, meta);
+            await store.setCustomAssetMeta(lower, meta);
+          } else {
+            assetId = lower;
+          }
+        }
+      }
     }
+
     if (!assetId) {
       alert('Please choose or enter a valid asset ID.');
       return;
@@ -112,6 +283,10 @@ function setupAddTransactionModal(): void {
       });
 
       form.reset();
+      selectedCustomAsset = null;
+      if (customSelectedDiv) customSelectedDiv.style.display = 'none';
+      if (customResultsDiv) customResultsDiv.style.display = 'none';
+      if (customContainer) customContainer.style.display = 'none';
       dialog.close();
     } catch (err) {
       alert(`Failed to save transaction: ${(err as Error).message}`);
@@ -412,17 +587,36 @@ export function openAddTxModal(defaultAssetId?: string): void {
 
   // Populate assets dropdown
   const assetSelect = document.getElementById('tx-asset') as HTMLSelectElement;
+  const customContainer = document.getElementById('custom-asset-container') as HTMLElement;
+  const customInput = document.getElementById('tx-custom-asset') as HTMLInputElement;
+  const priceInput = document.getElementById('tx-price') as HTMLInputElement;
+
   if (assetSelect) {
     const assetOptions = STANDARD_PRIVACY_ASSETS.map(
       (a) => `<option value="${a.coingeckoId}" ${defaultAssetId === a.coingeckoId ? 'selected' : ''}>${a.name} (${a.symbol})</option>`
     ).join('');
-    assetSelect.innerHTML = assetOptions + `<option value="custom">+ Custom CoinGecko ID...</option>`;
-    if (defaultAssetId && !STANDARD_PRIVACY_ASSETS.some((a) => a.coingeckoId === defaultAssetId)) {
-      assetSelect.value = 'custom';
-      const customInput = document.getElementById('tx-custom-asset') as HTMLInputElement;
-      if (customInput) {
-        customInput.style.display = 'block';
-        customInput.value = defaultAssetId;
+    assetSelect.innerHTML = assetOptions + `<option value="custom">+ Search & Add Any Coin (Custom Token)...</option>`;
+
+    if (customContainer) customContainer.style.display = 'none';
+
+    if (defaultAssetId) {
+      if (STANDARD_PRIVACY_ASSETS.some((a) => a.coingeckoId === defaultAssetId)) {
+        assetSelect.value = defaultAssetId;
+        const cachedPrice = state.prices[defaultAssetId]?.price;
+        if (cachedPrice && priceInput) priceInput.value = cachedPrice;
+      } else {
+        assetSelect.value = 'custom';
+        if (customContainer) customContainer.style.display = 'block';
+        if (customInput) customInput.value = defaultAssetId;
+        const cachedPrice = state.prices[defaultAssetId]?.price;
+        if (cachedPrice && priceInput) priceInput.value = cachedPrice;
+      }
+    } else {
+      // Default to first asset (Bitcoin) and autofill price
+      const firstCoin = STANDARD_PRIVACY_ASSETS[0]?.coingeckoId;
+      if (firstCoin && priceInput && !priceInput.value) {
+        const cachedPrice = state.prices[firstCoin]?.price;
+        if (cachedPrice) priceInput.value = cachedPrice;
       }
     }
   }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com ws://localhost:* http://localhost:*; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="description" content="Vaultfolio - Confidential Local-First Crypto Tracker with Zero-Knowledge Client-Side Encryption" />
   <meta name="theme-color" content="#080b0f" />
   <title>Vaultfolio — Confidential Crypto Tracker</title>
@@ -34,10 +34,14 @@
                 <option value="initial_balance">Initial Balance / Deposit</option>
               </select>
             </div>
-            <div class="form-group">
+            <div class="form-group" style="position: relative;">
               <label class="form-label" for="tx-asset">Asset</label>
               <select id="tx-asset" class="select-modern" required></select>
-              <input type="text" id="tx-custom-asset" class="input-text" placeholder="e.g. monero or chainlink" style="display: none; margin-top: 6px;" />
+              <div id="custom-asset-container" style="display: none; margin-top: 6px; position: relative;">
+                <input type="text" id="tx-custom-asset" class="input-text" placeholder="Search coin by name or ticker (e.g. ATOM, VVV, PEPE)..." autocomplete="off" />
+                <div id="custom-asset-selected" style="display: none; margin-top: 6px;"></div>
+                <div id="custom-asset-results" class="asset-search-results" style="display: none;"></div>
+              </div>
             </div>
           </div>
 

@@ -47,8 +47,17 @@ export function renderAssetsTable(
         <tr data-asset-id="${asset.assetId}">
           <td>
             <div class="table-cell-asset">
-              <div class="asset-icon-placeholder" style="background-color: ${color}20; color: ${color}; border-color: ${color}40;">
-                ${asset.symbol.slice(0, 3)}
+              <div class="asset-icon-wrapper">
+                ${
+                  asset.iconUrl
+                    ? `<img src="${asset.iconUrl}" alt="${asset.symbol}" class="asset-icon-img" loading="lazy" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex';" />
+                       <div class="asset-icon-placeholder" style="display: none; background-color: ${color}20; color: ${color}; border-color: ${color}40;">
+                         ${asset.symbol.slice(0, 3)}
+                       </div>`
+                    : `<div class="asset-icon-placeholder" style="background-color: ${color}20; color: ${color}; border-color: ${color}40;">
+                         ${asset.symbol.slice(0, 3)}
+                       </div>`
+                }
               </div>
               <div class="asset-names">
                 <span class="asset-symbol">${asset.symbol}</span>

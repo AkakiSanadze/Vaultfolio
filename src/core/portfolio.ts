@@ -5,6 +5,7 @@ import {
   AssetSummary,
   PriceRecord,
   STANDARD_PRIVACY_ASSETS,
+  COMMON_ASSET_ALIASES,
 } from './models';
 import { toDecimal, add, sub, mul, div, isZero, isPositive } from './decimal';
 
@@ -145,10 +146,15 @@ export function calculatePortfolioSummary(
     // 24h change value: totalValue * (change24h / 100)
     const change24hValue = mul(totalValue, div(change24h, 100));
 
-    // Resolve name and symbol
-    const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId);
-    const symbol = known ? known.symbol : assetId.toUpperCase();
-    const name = known ? known.name : assetId.charAt(0).toUpperCase() + assetId.slice(1);
+    // Resolve name, symbol, and iconUrl
+    const lower = assetId.toLowerCase();
+    const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
+    const alias = COMMON_ASSET_ALIASES[lower] || COMMON_ASSET_ALIASES[known?.coingeckoId || ''];
+    const custom = vault.customAssets?.[assetId] || vault.customAssets?.[lower] || (alias ? vault.customAssets?.[alias.id] : undefined);
+
+    const symbol = known?.symbol || alias?.symbol || custom?.symbol || assetId.toUpperCase();
+    const name = known?.name || alias?.name || custom?.name || (assetId.charAt(0).toUpperCase() + assetId.slice(1));
+    const iconUrl = known?.iconUrl || alias?.iconUrl || custom?.iconUrl;
 
     const accountsBreakdown = accounts
       .map((acc) => ({
@@ -162,6 +168,7 @@ export function calculatePortfolioSummary(
       assetId,
       symbol,
       name,
+      iconUrl,
       totalQuantity: totalQty.toString(),
       currentPrice: currentPrice.toString(),
       totalValue: totalValue.toString(),
@@ -223,4 +230,13 @@ export function calculatePortfolioSummary(
     total24hChangePercentage: total24hChangePercentage.toString(),
     assets: assetSummaries,
   };
+}
+
+export function getAssetSymbol(assetId: string): string {
+  const lower = assetId.toLowerCase();
+  const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
+  if (known) return known.symbol;
+  const alias = COMMON_ASSET_ALIASES[lower];
+  if (alias) return alias.symbol;
+  return assetId.toUpperCase();
 }

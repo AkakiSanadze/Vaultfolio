@@ -16,6 +16,15 @@ export interface KnownAsset {
   symbol: string;
   name: string;
   coingeckoId: string;
+  iconUrl?: string;
+}
+
+export interface CustomAssetMeta {
+  id: string;
+  symbol: string;
+  name: string;
+  iconUrl?: string;
+  coingeckoId?: string;
 }
 
 export interface Transaction {
@@ -47,6 +56,7 @@ export interface DecryptedVault {
   accounts: Account[];
   transactions: Transaction[];
   manualPrices: Record<string, string>; // assetId -> unitPrice string
+  customAssets?: Record<string, CustomAssetMeta>; // assetId -> metadata
   lastSavedAt: string;
 }
 
@@ -87,6 +97,7 @@ export interface AssetSummary {
   assetId: string;
   symbol: string;
   name: string;
+  iconUrl?: string;
   totalQuantity: string;
   currentPrice: string;
   totalValue: string;
@@ -147,18 +158,63 @@ export interface VaultBackupFile {
 
 // Default list of top standard assets for privacy obfuscation batching
 export const STANDARD_PRIVACY_ASSETS: KnownAsset[] = [
-  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', coingeckoId: 'bitcoin' },
-  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', coingeckoId: 'ethereum' },
-  { id: 'solana', symbol: 'SOL', name: 'Solana', coingeckoId: 'solana' },
-  { id: 'binancecoin', symbol: 'BNB', name: 'BNB', coingeckoId: 'binancecoin' },
-  { id: 'ripple', symbol: 'XRP', name: 'XRP', coingeckoId: 'ripple' },
-  { id: 'cardano', symbol: 'ADA', name: 'Cardano', coingeckoId: 'cardano' },
-  { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin', coingeckoId: 'dogecoin' },
-  { id: 'avalanche-2', symbol: 'AVAX', name: 'Avalanche', coingeckoId: 'avalanche-2' },
-  { id: 'chainlink', symbol: 'LINK', name: 'Chainlink', coingeckoId: 'chainlink' },
-  { id: 'polkadot', symbol: 'DOT', name: 'Polkadot', coingeckoId: 'polkadot' },
-  { id: 'cosmos', symbol: 'ATOM', name: 'Cosmos', coingeckoId: 'cosmos' },
-  { id: 'sui', symbol: 'SUI', name: 'Sui', coingeckoId: 'sui' },
-  { id: 'venice-token', symbol: 'VVV', name: 'Venice Token', coingeckoId: 'venice-token' },
-  { id: 'diem', symbol: 'DIEM', name: 'Diem', coingeckoId: 'diem' },
+  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', coingeckoId: 'bitcoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/1/thumb/bitcoin.png' },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', coingeckoId: 'ethereum', iconUrl: 'https://coin-images.coingecko.com/coins/images/279/thumb/ethereum.png' },
+  { id: 'solana', symbol: 'SOL', name: 'Solana', coingeckoId: 'solana', iconUrl: 'https://coin-images.coingecko.com/coins/images/4128/thumb/solana.png' },
+  { id: 'binancecoin', symbol: 'BNB', name: 'BNB', coingeckoId: 'binancecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/825/thumb/bnb-icon2_2x.png' },
+  { id: 'ripple', symbol: 'XRP', name: 'XRP', coingeckoId: 'ripple', iconUrl: 'https://coin-images.coingecko.com/coins/images/44/thumb/xrp-symbol-white-128.png' },
+  { id: 'cardano', symbol: 'ADA', name: 'Cardano', coingeckoId: 'cardano', iconUrl: 'https://coin-images.coingecko.com/coins/images/975/thumb/cardano.png' },
+  { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin', coingeckoId: 'dogecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/5/thumb/dogecoin.png' },
+  { id: 'avalanche-2', symbol: 'AVAX', name: 'Avalanche', coingeckoId: 'avalanche-2', iconUrl: 'https://coin-images.coingecko.com/coins/images/12559/thumb/Avalanche_Circle_RedWhite_Trans.png' },
+  { id: 'chainlink', symbol: 'LINK', name: 'Chainlink', coingeckoId: 'chainlink', iconUrl: 'https://coin-images.coingecko.com/coins/images/877/thumb/chainlink-new-logo.png' },
+  { id: 'polkadot', symbol: 'DOT', name: 'Polkadot', coingeckoId: 'polkadot', iconUrl: 'https://coin-images.coingecko.com/coins/images/12171/thumb/polkadot.png' },
+  { id: 'cosmos', symbol: 'ATOM', name: 'Cosmos', coingeckoId: 'cosmos', iconUrl: 'https://coin-images.coingecko.com/coins/images/1481/thumb/cosmos_hub.png' },
+  { id: 'sui', symbol: 'SUI', name: 'Sui', coingeckoId: 'sui', iconUrl: 'https://coin-images.coingecko.com/coins/images/26375/thumb/sui-ocean-square.png' },
+  { id: 'venice-token', symbol: 'VVV', name: 'Venice Token', coingeckoId: 'venice-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/54023/thumb/VVV_Token_Transparent.png' },
+  { id: 'diem', symbol: 'DIEM', name: 'Diem', coingeckoId: 'diem', iconUrl: 'https://coin-images.coingecko.com/coins/images/68436/thumb/DIEM_SeaMid_-_200px.png' },
 ];
+
+// Map popular ticker symbols or legacy asset IDs to canonical CoinGecko IDs and metadata
+export const COMMON_ASSET_ALIASES: Record<string, CustomAssetMeta> = {
+  atom: { id: 'cosmos', symbol: 'ATOM', name: 'Cosmos', coingeckoId: 'cosmos', iconUrl: 'https://coin-images.coingecko.com/coins/images/1481/thumb/cosmos_hub.png' },
+  cosmos: { id: 'cosmos', symbol: 'ATOM', name: 'Cosmos', coingeckoId: 'cosmos', iconUrl: 'https://coin-images.coingecko.com/coins/images/1481/thumb/cosmos_hub.png' },
+  vvv: { id: 'venice-token', symbol: 'VVV', name: 'Venice Token', coingeckoId: 'venice-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/54023/thumb/VVV_Token_Transparent.png' },
+  'venice-token': { id: 'venice-token', symbol: 'VVV', name: 'Venice Token', coingeckoId: 'venice-token', iconUrl: 'https://coin-images.coingecko.com/coins/images/54023/thumb/VVV_Token_Transparent.png' },
+  sui: { id: 'sui', symbol: 'SUI', name: 'Sui', coingeckoId: 'sui', iconUrl: 'https://coin-images.coingecko.com/coins/images/26375/thumb/sui-ocean-square.png' },
+  diem: { id: 'diem', symbol: 'DIEM', name: 'Diem', coingeckoId: 'diem', iconUrl: 'https://coin-images.coingecko.com/coins/images/68436/thumb/DIEM_SeaMid_-_200px.png' },
+  btc: { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', coingeckoId: 'bitcoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/1/thumb/bitcoin.png' },
+  bitcoin: { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', coingeckoId: 'bitcoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/1/thumb/bitcoin.png' },
+  eth: { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', coingeckoId: 'ethereum', iconUrl: 'https://coin-images.coingecko.com/coins/images/279/thumb/ethereum.png' },
+  ethereum: { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', coingeckoId: 'ethereum', iconUrl: 'https://coin-images.coingecko.com/coins/images/279/thumb/ethereum.png' },
+  sol: { id: 'solana', symbol: 'SOL', name: 'Solana', coingeckoId: 'solana', iconUrl: 'https://coin-images.coingecko.com/coins/images/4128/thumb/solana.png' },
+  solana: { id: 'solana', symbol: 'SOL', name: 'Solana', coingeckoId: 'solana', iconUrl: 'https://coin-images.coingecko.com/coins/images/4128/thumb/solana.png' },
+  bnb: { id: 'binancecoin', symbol: 'BNB', name: 'BNB', coingeckoId: 'binancecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/825/thumb/bnb-icon2_2x.png' },
+  binancecoin: { id: 'binancecoin', symbol: 'BNB', name: 'BNB', coingeckoId: 'binancecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/825/thumb/bnb-icon2_2x.png' },
+  xrp: { id: 'ripple', symbol: 'XRP', name: 'XRP', coingeckoId: 'ripple', iconUrl: 'https://coin-images.coingecko.com/coins/images/44/thumb/xrp-symbol-white-128.png' },
+  ripple: { id: 'ripple', symbol: 'XRP', name: 'XRP', coingeckoId: 'ripple', iconUrl: 'https://coin-images.coingecko.com/coins/images/44/thumb/xrp-symbol-white-128.png' },
+  ada: { id: 'cardano', symbol: 'ADA', name: 'Cardano', coingeckoId: 'cardano', iconUrl: 'https://coin-images.coingecko.com/coins/images/975/thumb/cardano.png' },
+  cardano: { id: 'cardano', symbol: 'ADA', name: 'Cardano', coingeckoId: 'cardano', iconUrl: 'https://coin-images.coingecko.com/coins/images/975/thumb/cardano.png' },
+  doge: { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin', coingeckoId: 'dogecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/5/thumb/dogecoin.png' },
+  dogecoin: { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin', coingeckoId: 'dogecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/5/thumb/dogecoin.png' },
+  avax: { id: 'avalanche-2', symbol: 'AVAX', name: 'Avalanche', coingeckoId: 'avalanche-2', iconUrl: 'https://coin-images.coingecko.com/coins/images/12559/thumb/Avalanche_Circle_RedWhite_Trans.png' },
+  'avalanche-2': { id: 'avalanche-2', symbol: 'AVAX', name: 'Avalanche', coingeckoId: 'avalanche-2', iconUrl: 'https://coin-images.coingecko.com/coins/images/12559/thumb/Avalanche_Circle_RedWhite_Trans.png' },
+  link: { id: 'chainlink', symbol: 'LINK', name: 'Chainlink', coingeckoId: 'chainlink', iconUrl: 'https://coin-images.coingecko.com/coins/images/877/thumb/chainlink-new-logo.png' },
+  chainlink: { id: 'chainlink', symbol: 'LINK', name: 'Chainlink', coingeckoId: 'chainlink', iconUrl: 'https://coin-images.coingecko.com/coins/images/877/thumb/chainlink-new-logo.png' },
+  dot: { id: 'polkadot', symbol: 'DOT', name: 'Polkadot', coingeckoId: 'polkadot', iconUrl: 'https://coin-images.coingecko.com/coins/images/12171/thumb/polkadot.png' },
+  polkadot: { id: 'polkadot', symbol: 'DOT', name: 'Polkadot', coingeckoId: 'polkadot', iconUrl: 'https://coin-images.coingecko.com/coins/images/12171/thumb/polkadot.png' },
+  usdt: { id: 'tether', symbol: 'USDT', name: 'Tether', coingeckoId: 'tether', iconUrl: 'https://coin-images.coingecko.com/coins/images/325/thumb/Tether.png' },
+  tether: { id: 'tether', symbol: 'USDT', name: 'Tether', coingeckoId: 'tether', iconUrl: 'https://coin-images.coingecko.com/coins/images/325/thumb/Tether.png' },
+  usdc: { id: 'usd-coin', symbol: 'USDC', name: 'USDC', coingeckoId: 'usd-coin', iconUrl: 'https://coin-images.coingecko.com/coins/images/6319/thumb/usdc.png' },
+  'usd-coin': { id: 'usd-coin', symbol: 'USDC', name: 'USDC', coingeckoId: 'usd-coin', iconUrl: 'https://coin-images.coingecko.com/coins/images/6319/thumb/usdc.png' },
+  pepe: { id: 'pepe', symbol: 'PEPE', name: 'Pepe', coingeckoId: 'pepe', iconUrl: 'https://coin-images.coingecko.com/coins/images/29850/thumb/pepe-token.jpeg' },
+  xmr: { id: 'monero', symbol: 'XMR', name: 'Monero', coingeckoId: 'monero', iconUrl: 'https://coin-images.coingecko.com/coins/images/69/thumb/monero_logo.png' },
+  monero: { id: 'monero', symbol: 'XMR', name: 'Monero', coingeckoId: 'monero', iconUrl: 'https://coin-images.coingecko.com/coins/images/69/thumb/monero_logo.png' },
+  kas: { id: 'kaspa', symbol: 'KAS', name: 'Kaspa', coingeckoId: 'kaspa', iconUrl: 'https://coin-images.coingecko.com/coins/images/25751/thumb/kaspa-icon-exchanges.png' },
+  kaspa: { id: 'kaspa', symbol: 'KAS', name: 'Kaspa', coingeckoId: 'kaspa', iconUrl: 'https://coin-images.coingecko.com/coins/images/25751/thumb/kaspa-icon-exchanges.png' },
+  near: { id: 'near', symbol: 'NEAR', name: 'NEAR Protocol', coingeckoId: 'near', iconUrl: 'https://coin-images.coingecko.com/coins/images/10365/thumb/near.png' },
+  tao: { id: 'bittensor', symbol: 'TAO', name: 'Bittensor', coingeckoId: 'bittensor', iconUrl: 'https://coin-images.coingecko.com/coins/images/29855/thumb/bittensor-tao.png' },
+  apt: { id: 'aptos', symbol: 'APT', name: 'Aptos', coingeckoId: 'aptos', iconUrl: 'https://coin-images.coingecko.com/coins/images/26455/thumb/aptos_round.png' },
+  arb: { id: 'arbitrum', symbol: 'ARB', name: 'Arbitrum', coingeckoId: 'arbitrum', iconUrl: 'https://coin-images.coingecko.com/coins/images/16547/thumb/arbitrum_logo.png' },
+  op: { id: 'optimism', symbol: 'OP', name: 'Optimism', coingeckoId: 'optimism', iconUrl: 'https://coin-images.coingecko.com/coins/images/25244/thumb/Optimism.png' },
+  ton: { id: 'the-open-network', symbol: 'TON', name: 'Toncoin', coingeckoId: 'the-open-network', iconUrl: 'https://coin-images.coingecko.com/coins/images/17980/thumb/ton_symbol.png' },
+};

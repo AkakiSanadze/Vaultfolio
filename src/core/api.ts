@@ -1,7 +1,16 @@
-import { PriceRecord, PrivacyMode, STANDARD_PRIVACY_ASSETS } from './models';
+import { PriceRecord, PrivacyMode, STANDARD_PRIVACY_ASSETS, COMMON_ASSET_ALIASES } from './models';
 
 const CACHE_TTL_MS = 120_000; // 120 seconds
 const COINGECKO_BASE_URL = 'https://api.coingecko.com/api/v3';
+
+export interface SearchCoinResult {
+  id: string;
+  name: string;
+  symbol: string;
+  thumb: string;
+  large: string;
+  marketCapRank: number | null;
+}
 
 interface CachedEntry {
   price: string;
@@ -10,6 +19,7 @@ interface CachedEntry {
 }
 
 const memoryCache = new Map<string, CachedEntry>();
+const searchCache = new Map<string, { results: SearchCoinResult[]; timestamp: number }>();
 let inFlightRequest: Promise<Record<string, PriceRecord>> | null = null;
 let rateLimitUntil = 0;
 
@@ -23,7 +33,9 @@ export async function fetchAssetPrices(
 
   // Populate from existing cache first
   heldAssetIds.forEach((id) => {
-    const cached = memoryCache.get(id);
+    const lower = id.toLowerCase();
+    const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+    const cached = memoryCache.get(canonical) || memoryCache.get(id);
     if (cached) {
       const isStale = now - cached.timestamp > CACHE_TTL_MS;
       result[id] = {
@@ -45,16 +57,24 @@ export async function fetchAssetPrices(
     return { prices: result, isRateLimited: true, error: 'Rate limit active. Using cached prices.' };
   }
 
-  // Determine list of coin IDs to fetch
+  // Determine list of coin IDs to fetch (canonical IDs)
   const idsToFetch = new Set<string>();
 
   if (privacyMode === 'standard') {
     // Standard privacy mode: batch with top public assets to obfuscate held assets
     STANDARD_PRIVACY_ASSETS.forEach((a) => idsToFetch.add(a.coingeckoId));
-    heldAssetIds.forEach((id) => idsToFetch.add(id));
+    heldAssetIds.forEach((id) => {
+      const lower = id.toLowerCase();
+      const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+      idsToFetch.add(canonical);
+    });
   } else {
     // Targeted privacy mode: only held assets
-    heldAssetIds.forEach((id) => idsToFetch.add(id));
+    heldAssetIds.forEach((id) => {
+      const lower = id.toLowerCase();
+      const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+      idsToFetch.add(canonical);
+    });
   }
 
   // Filter out IDs that were refreshed recently (< 60s)
@@ -126,14 +146,30 @@ export async function fetchAssetPrices(
               timestamp: updatedNow,
             });
 
-            if (heldAssetIds.includes(coinId)) {
-              result[coinId] = {
-                price: priceStr,
-                change24h: changeStr,
-                lastUpdated: updatedNow,
-                source: 'live',
-              };
+            // Also populate memory cache for known aliases of this coin
+            for (const [aliasKey, aliasMeta] of Object.entries(COMMON_ASSET_ALIASES)) {
+              if (aliasMeta.coingeckoId === coinId || aliasMeta.id === coinId) {
+                memoryCache.set(aliasKey, {
+                  price: priceStr,
+                  change24h: changeStr,
+                  timestamp: updatedNow,
+                });
+              }
             }
+
+            // Populate result for held assets matching coinId or canonical alias
+            heldAssetIds.forEach((heldId) => {
+              const lower = heldId.toLowerCase();
+              const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+              if (canonical === coinId || heldId === coinId || lower === coinId) {
+                result[heldId] = {
+                  price: priceStr,
+                  change24h: changeStr,
+                  lastUpdated: updatedNow,
+                  source: 'live',
+                };
+              }
+            });
           }
         }
       }
@@ -156,4 +192,96 @@ export async function fetchAssetPrices(
   } catch (err) {
     return { prices: result, isRateLimited: false, error: (err as Error).message };
   }
+}
+
+/**
+ * Public search for any coin on CoinGecko with 5-minute memory caching.
+ */
+export async function searchCoins(query: string): Promise<SearchCoinResult[]> {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed || trimmed.length < 1) return [];
+
+  // Check memory cache first
+  const cached = searchCache.get(trimmed);
+  if (cached && Date.now() - cached.timestamp < 300_000) {
+    return cached.results;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(`${COINGECKO_BASE_URL}/search?query=${encodeURIComponent(trimmed)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    if (!data || !Array.isArray(data.coins)) return [];
+
+    const results: SearchCoinResult[] = data.coins.slice(0, 8).map((c: any) => ({
+      id: c.id,
+      name: c.name,
+      symbol: (c.symbol || '').toUpperCase(),
+      thumb: c.thumb || '',
+      large: c.large || '',
+      marketCapRank: typeof c.market_cap_rank === 'number' ? c.market_cap_rank : null,
+    }));
+
+    searchCache.set(trimmed, { results, timestamp: Date.now() });
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetches a single coin's current price and 24h change for instant autofill in modals.
+ */
+export async function fetchSingleCoinPrice(
+  coingeckoId: string,
+  currency: string = 'USD'
+): Promise<{ price: string; change24h: string } | null> {
+  const vsCurrency = currency.toLowerCase();
+  const lower = coingeckoId.toLowerCase();
+  const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+
+  const cached = memoryCache.get(canonical) || memoryCache.get(lower);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return { price: cached.price, change24h: cached.change24h };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(
+      `${COINGECKO_BASE_URL}/simple/price?ids=${encodeURIComponent(canonical)}&vs_currencies=${vsCurrency}&include_24hr_change=true`,
+      {
+        headers: { Accept: 'application/json' },
+        credentials: 'omit',
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const coinData = data[canonical];
+    if (coinData && typeof coinData[vsCurrency] === 'number') {
+      const priceStr = coinData[vsCurrency].toString();
+      const changeStr = typeof coinData[`${vsCurrency}_24h_change`] === 'number'
+        ? coinData[`${vsCurrency}_24h_change`].toFixed(2)
+        : '0';
+      const now = Date.now();
+      memoryCache.set(canonical, { price: priceStr, change24h: changeStr, timestamp: now });
+      memoryCache.set(lower, { price: priceStr, change24h: changeStr, timestamp: now });
+      return { price: priceStr, change24h: changeStr };
+    }
+  } catch {
+    // fallback
+  }
+  return null;
 }

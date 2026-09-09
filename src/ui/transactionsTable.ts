@@ -1,5 +1,6 @@
 import { Transaction, Account } from '../core/models';
 import { formatCurrency, formatCrypto } from '../core/decimal';
+import { getAssetSymbol } from '../core/portfolio';
 
 export function renderTransactionsTable(
   container: HTMLElement,
@@ -60,7 +61,7 @@ export function renderTransactionsTable(
           <td style="font-size: 0.78rem; color: var(--text-secondary);">${dateStr}</td>
           <td><span class="tx-badge ${typeBadgeClass}">${typeLabel}</span></td>
           <td class="table-cell-num" style="font-weight: 600;">
-            ${formatCrypto(tx.quantity, 8, isMasked)} ${tx.assetId.toUpperCase()}
+            ${formatCrypto(tx.quantity, 8, isMasked)} ${getAssetSymbol(tx.assetId)}
           </td>
           <td class="table-cell-num">${formatCurrency(tx.unitPrice, currency, isMasked)}</td>
           <td class="table-cell-num" style="font-weight: 600; color: #ffffff;">

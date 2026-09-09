@@ -6,6 +6,8 @@ import {
   Transaction,
   Account,
   UserSettings,
+  CustomAssetMeta,
+  COMMON_ASSET_ALIASES,
 } from '../core/models';
 import {
   generateSalt,
@@ -445,6 +447,25 @@ class StateStore {
     }
 
     try {
+      // Auto-resolve metadata for held assets using COMMON_ASSET_ALIASES if missing
+      let hasNewMeta = false;
+      if (!this.state.vault.customAssets) {
+        this.state.vault.customAssets = {};
+      }
+      for (const heldId of heldAssetIds) {
+        const lower = heldId.toLowerCase();
+        if (!this.state.vault.customAssets[heldId] && !this.state.vault.customAssets[lower]) {
+          if (COMMON_ASSET_ALIASES[lower]) {
+            this.state.vault.customAssets[heldId] = COMMON_ASSET_ALIASES[lower];
+            this.state.vault.customAssets[lower] = COMMON_ASSET_ALIASES[lower];
+            hasNewMeta = true;
+          }
+        }
+      }
+      if (hasNewMeta) {
+        await this.saveCurrentVault();
+      }
+
       const result = await fetchAssetPrices(
         heldAssetIds,
         settings.privacyMode,
@@ -462,6 +483,20 @@ class StateStore {
       this.state.priceStatus = 'error';
       this.notify();
     }
+  }
+
+  public async setCustomAssetMeta(assetId: string, meta: CustomAssetMeta): Promise<void> {
+    if (!this.state.vault) return;
+    if (!this.state.vault.customAssets) {
+      this.state.vault.customAssets = {};
+    }
+    this.state.vault.customAssets[assetId] = meta;
+    this.state.vault.customAssets[assetId.toLowerCase()] = meta;
+    if (meta.coingeckoId) {
+      this.state.vault.customAssets[meta.coingeckoId] = meta;
+    }
+    await this.saveCurrentVault();
+    this.notify();
   }
 
   public async addTransaction(txData: Omit<Transaction, 'id'>): Promise<void> {
