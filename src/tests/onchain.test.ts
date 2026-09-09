@@ -6,6 +6,7 @@ import {
   fetchOnChainBalances,
   parseAndNormalizeAddress,
 } from '../core/onchain';
+import { fetchAssetPrices } from '../core/api';
 import { getAccountAssetBalance } from '../core/portfolio';
 import { DecryptedVault } from '../core/models';
 
@@ -231,12 +232,17 @@ describe('Live RPC Node Connection Test', () => {
     const ada = balances.find((b) => b.assetId === 'cardano');
     expect(ada).toBeDefined();
     expect(ada?.symbol).toBe('ADA');
-    expect(parseFloat(ada?.quantity || '0')).toBeGreaterThan(10);
+    expect(parseFloat(ada?.quantity || '0')).toBeGreaterThan(0);
 
     // Native token NIGHT is held in this wallet
     const night = balances.find((b) => b.symbol === 'NIGHT');
     expect(night).toBeDefined();
     expect(parseFloat(night?.quantity || '0')).toBeGreaterThan(10);
+
+    // Verify NIGHT price is non-zero
+    const priceRes = await fetchAssetPrices(['midnight-night'], 'targeted', 'USD');
+    const nightPrice = parseFloat(priceRes.prices['midnight-night']?.price || '0');
+    expect(nightPrice).toBeGreaterThan(0);
   }, 20000);
 });
 

@@ -1,4 +1,4 @@
-import { PriceRecord, PrivacyMode, STANDARD_PRIVACY_ASSETS, COMMON_ASSET_ALIASES } from './models';
+import { PriceRecord, PrivacyMode, STANDARD_PRIVACY_ASSETS, COMMON_ASSET_ALIASES, CustomAssetMeta } from './models';
 
 const CACHE_TTL_MS = 120_000; // 120 seconds
 const COINGECKO_BASE_URL = 'https://api.coingecko.com/api/v3';
@@ -23,19 +23,32 @@ const searchCache = new Map<string, { results: SearchCoinResult[]; timestamp: nu
 let inFlightRequest: Promise<Record<string, PriceRecord>> | null = null;
 let rateLimitUntil = 0;
 
+function resolveCanonicalCoinId(
+  heldId: string,
+  customAssets?: Record<string, CustomAssetMeta>
+): string {
+  const lower = heldId.toLowerCase();
+  if (customAssets?.[heldId]?.coingeckoId) return customAssets[heldId].coingeckoId!;
+  if (customAssets?.[lower]?.coingeckoId) return customAssets[lower].coingeckoId!;
+  if (COMMON_ASSET_ALIASES[lower]?.coingeckoId) return COMMON_ASSET_ALIASES[lower].coingeckoId!;
+  if (COMMON_ASSET_ALIASES[heldId]?.coingeckoId) return COMMON_ASSET_ALIASES[heldId].coingeckoId!;
+  if (COMMON_ASSET_ALIASES[lower]?.id) return COMMON_ASSET_ALIASES[lower].id;
+  return lower;
+}
+
 export async function fetchAssetPrices(
   heldAssetIds: string[],
   privacyMode: PrivacyMode,
-  currency: 'USD' | 'EUR' | 'GBP' = 'USD'
+  currency: 'USD' | 'EUR' | 'GBP' = 'USD',
+  customAssets?: Record<string, CustomAssetMeta>
 ): Promise<{ prices: Record<string, PriceRecord>; isRateLimited: boolean; error?: string }> {
   const result: Record<string, PriceRecord> = {};
   const now = Date.now();
 
   // Populate from existing cache first
   heldAssetIds.forEach((id) => {
-    const lower = id.toLowerCase();
-    const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
-    const cached = memoryCache.get(canonical) || memoryCache.get(id);
+    const canonical = resolveCanonicalCoinId(id, customAssets);
+    const cached = memoryCache.get(canonical) || memoryCache.get(id) || memoryCache.get(id.toLowerCase());
     if (cached) {
       const isStale = now - cached.timestamp > CACHE_TTL_MS;
       result[id] = {
@@ -64,15 +77,13 @@ export async function fetchAssetPrices(
     // Standard privacy mode: batch with top public assets to obfuscate held assets
     STANDARD_PRIVACY_ASSETS.forEach((a) => idsToFetch.add(a.coingeckoId));
     heldAssetIds.forEach((id) => {
-      const lower = id.toLowerCase();
-      const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+      const canonical = resolveCanonicalCoinId(id, customAssets);
       idsToFetch.add(canonical);
     });
   } else {
     // Targeted privacy mode: only held assets
     heldAssetIds.forEach((id) => {
-      const lower = id.toLowerCase();
-      const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
+      const canonical = resolveCanonicalCoinId(id, customAssets);
       idsToFetch.add(canonical);
     });
   }
@@ -159,8 +170,8 @@ export async function fetchAssetPrices(
 
             // Populate result for held assets matching coinId or canonical alias
             heldAssetIds.forEach((heldId) => {
+              const canonical = resolveCanonicalCoinId(heldId, customAssets);
               const lower = heldId.toLowerCase();
-              const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
               if (canonical === coinId || heldId === coinId || lower === coinId) {
                 result[heldId] = {
                   price: priceStr,
@@ -170,6 +181,45 @@ export async function fetchAssetPrices(
                 };
               }
             });
+          }
+        }
+      }
+
+      // DexScreener fallback for assets with missing prices (e.g. Cardano / Base native tokens)
+      const missingAssetIds = heldAssetIds.filter((id) => !result[id]?.price || result[id]?.price === '0');
+      if (missingAssetIds.length > 0) {
+        for (const missingId of missingAssetIds) {
+          const lower = missingId.toLowerCase();
+          const meta = customAssets?.[missingId] || customAssets?.[lower] || COMMON_ASSET_ALIASES[lower] || COMMON_ASSET_ALIASES[missingId];
+          const searchTerm = meta?.symbol || missingId;
+          try {
+            const dsRes = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(searchTerm)}`);
+            if (dsRes.ok) {
+              const dsData = await dsRes.json();
+              if (Array.isArray(dsData.pairs) && dsData.pairs.length > 0) {
+                const network = meta?.network?.toLowerCase();
+                const pair = dsData.pairs.find((p: any) =>
+                  network && p.chainId?.toLowerCase() === network &&
+                  (!meta?.symbol || p.baseToken?.symbol?.toUpperCase() === meta.symbol.toUpperCase())
+                ) || dsData.pairs.find((p: any) =>
+                  !meta?.symbol || p.baseToken?.symbol?.toUpperCase() === meta.symbol.toUpperCase()
+                );
+
+                if (pair?.priceUsd) {
+                  const priceStr = String(pair.priceUsd);
+                  const changeStr = pair.priceChange?.h24 ? String(pair.priceChange.h24) : '0';
+                  result[missingId] = {
+                    price: priceStr,
+                    change24h: changeStr,
+                    lastUpdated: Date.now(),
+                    source: 'live',
+                  };
+                  memoryCache.set(missingId, { price: priceStr, change24h: changeStr, timestamp: Date.now() });
+                }
+              }
+            }
+          } catch {
+            // Non-fatal DexScreener fallback
           }
         }
       }

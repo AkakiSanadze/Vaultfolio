@@ -487,10 +487,12 @@ class StateStore {
       }
       for (const heldId of heldAssetIds) {
         const lower = heldId.toLowerCase();
-        if (!this.state.vault.customAssets[heldId] && !this.state.vault.customAssets[lower]) {
-          if (COMMON_ASSET_ALIASES[lower]) {
-            this.state.vault.customAssets[heldId] = COMMON_ASSET_ALIASES[lower];
-            this.state.vault.customAssets[lower] = COMMON_ASSET_ALIASES[lower];
+        const aliasMeta = COMMON_ASSET_ALIASES[lower] || COMMON_ASSET_ALIASES[heldId];
+        if (aliasMeta) {
+          const currentMeta = this.state.vault.customAssets[heldId] || this.state.vault.customAssets[lower];
+          if (!currentMeta || (aliasMeta.coingeckoId && currentMeta.coingeckoId !== aliasMeta.coingeckoId)) {
+            this.state.vault.customAssets[heldId] = { ...currentMeta, ...aliasMeta };
+            this.state.vault.customAssets[lower] = { ...currentMeta, ...aliasMeta };
             hasNewMeta = true;
           }
         }
@@ -502,7 +504,8 @@ class StateStore {
       const result = await fetchAssetPrices(
         heldAssetIds,
         settings.privacyMode,
-        settings.currency
+        settings.currency,
+        this.state.vault.customAssets
       );
 
       this.state.prices = {

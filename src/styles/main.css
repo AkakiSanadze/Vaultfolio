@@ -160,7 +160,7 @@ html, body {
   width: 100%;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 24px 28px 60px;
+  padding: 24px 28px calc(60px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -175,7 +175,7 @@ html, body {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 16px 28px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 28px 14px;
 }
 
 .header-inner {
@@ -504,4 +504,45 @@ html, body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
+}
+
+/* Mobile & iPhone PWA Optimizations */
+@media (max-width: 768px) {
+  .app-header {
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+  }
+
+  .header-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .brand-group {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .header-controls::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-container {
+    padding: 16px 16px calc(48px + env(safe-area-inset-bottom, 0px));
+    gap: 20px;
+  }
+
+  .kpi-card {
+    padding: 16px;
+  }
 }

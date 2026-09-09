@@ -2,13 +2,28 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com https://mempool.space https://mainnet.base.org https://base-rpc.publicnode.com https://1rpc.io https://ethereum-rpc.publicnode.com https://cosmos-rest.publicnode.com https://rest.cosmos.directory https://sui-rpc.publicnode.com https://api.koios.rest ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com https://api.dexscreener.com https://mempool.space https://mainnet.base.org https://base-rpc.publicnode.com https://1rpc.io https://ethereum-rpc.publicnode.com https://cosmos-rest.publicnode.com https://rest.cosmos.directory https://sui-rpc.publicnode.com https://api.koios.rest ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="description" content="Vaultfolio - Confidential Local-First Crypto Tracker with Zero-Knowledge Client-Side Encryption" />
   <meta name="theme-color" content="#080b0f" />
+
+  <!-- iOS / Apple Web App "Add to Home Screen" Standalone Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Vaultfolio" />
+  <meta name="application-name" content="Vaultfolio" />
+
+  <!-- Standard Favicons and Apple Touch Icons -->
   <title>Vaultfolio — Confidential Crypto Tracker</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="alternate icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png" />
+
+  <!-- Web App Manifest -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+
   <link rel="stylesheet" href="/src/styles/main.css" />
   <link rel="stylesheet" href="/src/styles/components.css" />
 </head>
