@@ -161,6 +161,8 @@ export const STANDARD_PRIVACY_ASSETS: KnownAsset[] = [
   { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', coingeckoId: 'bitcoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/1/thumb/bitcoin.png' },
   { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', coingeckoId: 'ethereum', iconUrl: 'https://coin-images.coingecko.com/coins/images/279/thumb/ethereum.png' },
   { id: 'solana', symbol: 'SOL', name: 'Solana', coingeckoId: 'solana', iconUrl: 'https://coin-images.coingecko.com/coins/images/4128/thumb/solana.png' },
+  { id: 'usd-coin', symbol: 'USDC', name: 'USD Coin', coingeckoId: 'usd-coin', iconUrl: 'https://coin-images.coingecko.com/coins/images/6319/thumb/usdc.png' },
+  { id: 'tether', symbol: 'USDT', name: 'Tether', coingeckoId: 'tether', iconUrl: 'https://coin-images.coingecko.com/coins/images/325/thumb/Tether.png' },
   { id: 'binancecoin', symbol: 'BNB', name: 'BNB', coingeckoId: 'binancecoin', iconUrl: 'https://coin-images.coingecko.com/coins/images/825/thumb/bnb-icon2_2x.png' },
   { id: 'ripple', symbol: 'XRP', name: 'XRP', coingeckoId: 'ripple', iconUrl: 'https://coin-images.coingecko.com/coins/images/44/thumb/xrp-symbol-white-128.png' },
   { id: 'cardano', symbol: 'ADA', name: 'Cardano', coingeckoId: 'cardano', iconUrl: 'https://coin-images.coingecko.com/coins/images/975/thumb/cardano.png' },

@@ -125,14 +125,15 @@ export function calculatePortfolioSummary(
       ? div(totalCostBasis, remainingLotQty)
       : new Decimal(0);
 
-    // Determine current price: check manualPrices first, then live/cached prices
-    let currentPriceStr = manualPrices[assetId] || '0';
-    let change24hStr = '0';
+    // Determine current price: check manualPrices first, then live/cached prices (with alias/canonical fallback)
+    const lower = assetId.toLowerCase();
+    const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
 
-    if (prices[assetId]) {
-      currentPriceStr = manualPrices[assetId] || prices[assetId].price;
-      change24hStr = prices[assetId].change24h || '0';
-    }
+    const manualPrice = manualPrices[assetId] || manualPrices[lower] || manualPrices[canonical];
+    const priceRec = prices[assetId] || prices[lower] || prices[canonical];
+
+    let currentPriceStr = manualPrice || (priceRec ? priceRec.price : '0');
+    let change24hStr = priceRec ? (priceRec.change24h || '0') : '0';
 
     const currentPrice = toDecimal(currentPriceStr);
     const change24h = toDecimal(change24hStr);
@@ -147,7 +148,6 @@ export function calculatePortfolioSummary(
     const change24hValue = mul(totalValue, div(change24h, 100));
 
     // Resolve name, symbol, and iconUrl
-    const lower = assetId.toLowerCase();
     const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
     const alias = COMMON_ASSET_ALIASES[lower] || COMMON_ASSET_ALIASES[known?.coingeckoId || ''];
     const custom = vault.customAssets?.[assetId] || vault.customAssets?.[lower] || (alias ? vault.customAssets?.[alias.id] : undefined);

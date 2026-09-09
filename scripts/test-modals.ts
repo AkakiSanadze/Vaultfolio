@@ -11,6 +11,10 @@ async function verifyAllModals() {
   const warnings: string[] = [];
 
   page.on('pageerror', (err) => errors.push(err.message));
+  page.on('dialog', async (d) => {
+    console.log('ALERT DIALOG DETECTED:', d.message());
+    await d.dismiss();
+  });
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       errors.push(msg.text());
@@ -35,6 +39,19 @@ async function verifyAllModals() {
   }
   await page.click('#btn-submit-lock');
   await page.waitForSelector('.kpi-grid', { state: 'visible', timeout: 15000 });
+
+  // 1. Test adding USDC via custom asset
+  await page.click('#btn-add-tx-top');
+  await page.waitForSelector('#dialog-add-tx[open]', { state: 'visible' });
+
+  await page.selectOption('#tx-asset', 'custom');
+  await page.fill('#tx-custom-asset', 'USDC');
+  await page.waitForTimeout(500);
+
+  // User DOES NOT click search result, but directly fills quantity and submits:
+  await page.fill('#tx-quantity', '50');
+  await page.click('#form-add-tx button[type="submit"]');
+  await page.waitForTimeout(2500);
 
   // 2. Settings modal
   await page.click('#btn-open-settings');

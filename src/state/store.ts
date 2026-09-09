@@ -261,6 +261,14 @@ class StateStore {
     const decryptedVault: DecryptedVault = JSON.parse(plaintext);
     this.cryptoKey = key;
 
+    // Normalize any legacy or alias assetId in existing transactions
+    for (const tx of decryptedVault.transactions) {
+      const lower = tx.assetId.toLowerCase();
+      if (COMMON_ASSET_ALIASES[lower]) {
+        tx.assetId = COMMON_ASSET_ALIASES[lower].id;
+      }
+    }
+
     let isPro = false;
     if (meta.licenseKey) {
       const res = await verifyLicenseKey(meta.licenseKey);
@@ -502,8 +510,12 @@ class StateStore {
   public async addTransaction(txData: Omit<Transaction, 'id'>): Promise<void> {
     if (!this.state.vault) return;
 
+    const lower = txData.assetId.toLowerCase();
+    const canonical = COMMON_ASSET_ALIASES[lower]?.id || txData.assetId;
+
     const newTx: Transaction = {
       ...txData,
+      assetId: canonical,
       id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     };
 
