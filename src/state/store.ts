@@ -31,8 +31,14 @@ import { fetchAssetPrices } from '../core/api';
 import { verifyLicenseKey } from '../core/license';
 import { getDemoAccounts, getDemoTransactions } from '../core/demoData';
 import { applyTheme, getStoredTheme } from '../core/theme';
-import { fetchOnChainBalances, shortenAddress, CHAINS_CONFIG } from '../core/onchain';
+import {
+  fetchOnChainBalances,
+  shortenAddress,
+  CHAINS_CONFIG,
+  parseAndNormalizeAddress,
+} from '../core/onchain';
 import { getAccountAssetBalance } from '../core/portfolio';
+
 
 export interface AppState {
   isInitialized: boolean;
@@ -550,8 +556,27 @@ class StateStore {
   public async addAccount(accountData: Omit<Account, 'id' | 'createdAt'>): Promise<void> {
     if (!this.state.vault) return;
 
+    let { chain, address, name, type, notes, color } = accountData;
+
+    // Auto-parse address and chain if candidate provided in address, name, or notes
+    const candidate = address || name || notes;
+    if (candidate) {
+      const parsed = parseAndNormalizeAddress(candidate, chain);
+      if (parsed && parsed.address) {
+        address = parsed.address;
+        if (!chain && parsed.chain) {
+          chain = parsed.chain;
+        }
+      }
+    }
+
     const newAccount: Account = {
-      ...accountData,
+      name,
+      type,
+      chain,
+      address,
+      notes,
+      color,
       id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       createdAt: new Date().toISOString(),
     };
@@ -566,6 +591,19 @@ class StateStore {
 
     const acc = this.state.vault.accounts.find((a) => a.id === accountId);
     if (!acc) return;
+
+    if (data.address || data.name || data.notes) {
+      const candidate = data.address || acc.address || data.name || data.notes;
+      if (candidate) {
+        const parsed = parseAndNormalizeAddress(candidate, data.chain || acc.chain);
+        if (parsed && parsed.address) {
+          data.address = parsed.address;
+          if (!data.chain && parsed.chain) {
+            data.chain = parsed.chain;
+          }
+        }
+      }
+    }
 
     Object.assign(acc, data);
     await this.saveCurrentVault();
@@ -599,8 +637,24 @@ class StateStore {
       throw new Error('Account not found.');
     }
 
+    // Auto-heal / extract address if it was placed in name or notes
     if (!account.chain || !account.address) {
-      throw new Error('Account does not have a linked blockchain address.');
+      const candidate = account.address || account.name || account.notes;
+      if (candidate) {
+        const parsed = parseAndNormalizeAddress(candidate, account.chain);
+        if (parsed && parsed.address && parsed.chain) {
+          account.address = parsed.address;
+          account.chain = parsed.chain;
+          if (account.name === candidate && (candidate.includes('http') || candidate.startsWith('0x') || candidate.startsWith('bc1') || candidate.startsWith('1') || candidate.startsWith('3'))) {
+            account.name = `${CHAINS_CONFIG[parsed.chain]?.name || 'On-Chain'} Wallet`;
+          }
+          await this.saveCurrentVault();
+        }
+      }
+    }
+
+    if (!account.chain || !account.address) {
+      throw new Error('Account does not have a linked blockchain address. Click Edit to add an address.');
     }
 
     const chainConfig = CHAINS_CONFIG[account.chain];
@@ -677,6 +731,28 @@ class StateStore {
   public async syncAllAccounts(): Promise<{ totalSynced: number; errors: string[] }> {
     if (!this.state.vault) {
       throw new Error('Vault is locked.');
+    }
+
+    // Auto-heal accounts where address was entered as a URL, or placed in name/notes
+    let healedCount = 0;
+    for (const acc of this.state.vault.accounts) {
+      const candidate = acc.address || acc.name || acc.notes;
+      if (candidate) {
+        const parsed = parseAndNormalizeAddress(candidate, acc.chain);
+        if (parsed && parsed.address && parsed.chain) {
+          if (acc.address !== parsed.address || acc.chain !== parsed.chain) {
+            acc.address = parsed.address;
+            acc.chain = parsed.chain;
+            if (acc.name === candidate && (candidate.includes('http') || candidate.startsWith('0x') || candidate.startsWith('bc1') || candidate.startsWith('1') || candidate.startsWith('3'))) {
+              acc.name = `${CHAINS_CONFIG[parsed.chain]?.name || 'On-Chain'} Wallet`;
+            }
+            healedCount++;
+          }
+        }
+      }
+    }
+    if (healedCount > 0) {
+      await this.saveCurrentVault();
     }
 
     const onChainAccounts = this.state.vault.accounts.filter(

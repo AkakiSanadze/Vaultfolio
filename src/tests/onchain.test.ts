@@ -4,16 +4,55 @@ import {
   getExplorerUrl,
   shortenAddress,
   fetchOnChainBalances,
+  parseAndNormalizeAddress,
 } from '../core/onchain';
 import { getAccountAssetBalance } from '../core/portfolio';
 import { DecryptedVault } from '../core/models';
 
 describe('On-Chain Utilities & Address Validation', () => {
-  it('validates Bitcoin addresses correctly', () => {
+  it('parses and extracts addresses from URLs and URI schemes', () => {
+    // Mempool standard URL
+    const res1 = parseAndNormalizeAddress('https://mempool.space/address/1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
+    expect(res1?.address).toBe('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
+    expect(res1?.chain).toBe('bitcoin');
+
+    // Mempool with language code (/en/address/...)
+    const res2 = parseAndNormalizeAddress('https://mempool.space/en/address/bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq');
+    expect(res2?.address).toBe('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq');
+    expect(res2?.chain).toBe('bitcoin');
+
+    // Bitcoin URI scheme with query parameters
+    const res3 = parseAndNormalizeAddress('bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa?amount=0.5');
+    expect(res3?.address).toBe('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
+    expect(res3?.chain).toBe('bitcoin');
+
+    // Basescan URL
+    const res4 = parseAndNormalizeAddress('https://basescan.org/address/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045');
+    expect(res4?.address).toBe('0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045');
+    expect(res4?.chain).toBe('base');
+
+    // Uppercase SegWit auto-lowercased
+    const res5 = parseAndNormalizeAddress('BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ');
+    expect(res5?.address).toBe('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq');
+    expect(res5?.chain).toBe('bitcoin');
+
+    // Taproot address auto-detected
+    const res6 = parseAndNormalizeAddress('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0');
+    expect(res6?.address).toBe('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0');
+    expect(res6?.chain).toBe('bitcoin');
+  });
+
+  it('validates Bitcoin addresses and explorer URLs correctly', () => {
     // Legacy Genesis address
     expect(validateAddress('bitcoin', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toBe(true);
     // SegWit bc1q
     expect(validateAddress('bitcoin', 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq')).toBe(true);
+    // Uppercase SegWit
+    expect(validateAddress('bitcoin', 'BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ')).toBe(true);
+    // Taproot bc1p
+    expect(validateAddress('bitcoin', 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0')).toBe(true);
+    // Full Mempool URL
+    expect(validateAddress('bitcoin', 'https://mempool.space/address/1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toBe(true);
     // Invalid
     expect(validateAddress('bitcoin', '0x71C7656EC7ab88b098defB751B7401B5f6d8976F')).toBe(false);
     expect(validateAddress('bitcoin', 'not-a-bitcoin-address')).toBe(false);

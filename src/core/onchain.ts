@@ -81,34 +81,171 @@ export function shortenAddress(address: string, chars = 4): string {
   return `${trimmed.slice(0, prefixLen)}...${trimmed.slice(-chars)}`;
 }
 
+export interface ParsedAddressResult {
+  address: string;
+  chain?: SupportedChain;
+  sourceType: 'raw_address' | 'explorer_url' | 'uri_scheme';
+}
+
+export function parseAndNormalizeAddress(
+  input: string,
+  hintChain?: SupportedChain
+): ParsedAddressResult | null {
+  if (!input || typeof input !== 'string') return null;
+  let raw = input.trim();
+  if (!raw) return null;
+
+  let detectedChain: SupportedChain | undefined = hintChain;
+  let sourceType: ParsedAddressResult['sourceType'] = 'raw_address';
+
+  // 1. Check URI schemes (e.g. bitcoin:bc1q...?amount=1, ethereum:0x...)
+  const uriMatch = raw.match(/^([a-zA-Z0-9_-]+):([^?#\s]+)/);
+  if (uriMatch) {
+    const scheme = uriMatch[1].toLowerCase();
+    const payload = uriMatch[2];
+    sourceType = 'uri_scheme';
+
+    if (scheme === 'bitcoin' || scheme === 'btc') {
+      detectedChain = 'bitcoin';
+      raw = payload;
+    } else if (scheme === 'ethereum' || scheme === 'eth') {
+      detectedChain = 'ethereum';
+      raw = payload;
+    } else if (scheme === 'base') {
+      detectedChain = 'base';
+      raw = payload;
+    } else if (scheme === 'cosmos') {
+      detectedChain = 'cosmos';
+      raw = payload;
+    } else if (scheme === 'sui') {
+      detectedChain = 'sui';
+      raw = payload;
+    } else if (scheme === 'cardano') {
+      detectedChain = 'cardano';
+      raw = payload;
+    }
+  }
+
+  // 2. Check Explorer URLs (e.g. https://mempool.space/address/..., https://basescan.org/address/...)
+  const urlLower = raw.toLowerCase();
+  if (
+    urlLower.includes('mempool.space') ||
+    urlLower.includes('blockstream.info') ||
+    urlLower.includes('blockchain.com') ||
+    urlLower.includes('basescan.org') ||
+    urlLower.includes('etherscan.io') ||
+    urlLower.includes('mintscan.io') ||
+    urlLower.includes('suiscan.xyz') ||
+    urlLower.includes('cardanoscan.io') ||
+    urlLower.includes('/address/') ||
+    urlLower.includes('/account/')
+  ) {
+    sourceType = 'explorer_url';
+
+    if (
+      urlLower.includes('mempool.space') ||
+      urlLower.includes('blockstream.info') ||
+      urlLower.includes('blockchain.com')
+    ) {
+      detectedChain = 'bitcoin';
+    } else if (urlLower.includes('basescan.org')) {
+      detectedChain = 'base';
+    } else if (urlLower.includes('etherscan.io')) {
+      detectedChain = 'ethereum';
+    } else if (urlLower.includes('mintscan.io')) {
+      detectedChain = 'cosmos';
+    } else if (urlLower.includes('suiscan.xyz')) {
+      detectedChain = 'sui';
+    } else if (urlLower.includes('cardanoscan.io')) {
+      detectedChain = 'cardano';
+    }
+
+    // Extract address part after /address/ or /account/
+    const addrUrlMatch = raw.match(/(?:address|account)\/([a-zA-Z0-9_-]+)/i);
+    if (addrUrlMatch && addrUrlMatch[1]) {
+      raw = addrUrlMatch[1];
+    } else {
+      try {
+        const urlObj = new URL(raw.startsWith('http') ? raw : `https://${raw}`);
+        const segments = urlObj.pathname.split('/').filter(Boolean);
+        if (segments.length > 0) {
+          raw = segments[segments.length - 1];
+        }
+      } catch {
+        // Fallback
+      }
+    }
+  }
+
+  // Clean trailing query strings or slashes
+  raw = raw.replace(/[/?#].*$/, '').trim();
+
+  // 3. Auto-detect chain from address pattern if still undefined
+  const rawLower = raw.toLowerCase();
+  if (!detectedChain) {
+    if (rawLower.startsWith('bc1') || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(raw)) {
+      detectedChain = 'bitcoin';
+    } else if (rawLower.startsWith('cosmos1')) {
+      detectedChain = 'cosmos';
+    } else if (rawLower.startsWith('addr1')) {
+      detectedChain = 'cardano';
+    } else if (rawLower.startsWith('0x')) {
+      if (rawLower.length === 42) {
+        detectedChain = hintChain === 'ethereum' ? 'ethereum' : 'base';
+      } else if (rawLower.length > 60) {
+        detectedChain = 'sui';
+      }
+    }
+  }
+
+  // Lowercase Bech32 addresses (Bitcoin bc1, Cosmos cosmos1, Cardano addr1)
+  if (rawLower.startsWith('bc1') || rawLower.startsWith('cosmos1') || rawLower.startsWith('addr1')) {
+    raw = rawLower;
+  }
+
+  return {
+    address: raw,
+    chain: detectedChain,
+    sourceType,
+  };
+}
+
 export function validateAddress(chain: SupportedChain, address: string): boolean {
   if (!address || typeof address !== 'string') return false;
-  const trimmed = address.trim();
+  const parsed = parseAndNormalizeAddress(address, chain);
+  if (!parsed || !parsed.address) return false;
+  const cleanAddr = parsed.address;
 
   switch (chain) {
-    case 'bitcoin':
-      // Bitcoin: Legacy (1...), P2SH (3...), SegWit (bc1q...), Taproot (bc1p...)
-      return /^(bc1[a-zA-HJ-NP-Z0-9]{8,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(trimmed);
+    case 'bitcoin': {
+      const lower = cleanAddr.toLowerCase();
+      // SegWit / Taproot Bech32 or Bech32m
+      if (lower.startsWith('bc1')) {
+        return /^bc1[a-z0-9]{11,90}$/.test(lower);
+      }
+      // Legacy (1...) or P2SH (3...) Base58
+      return /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(cleanAddr);
+    }
 
     case 'ethereum':
     case 'base':
       // EVM: 0x followed by 40 hex characters
-      return /^0x[a-fA-F0-9]{40}$/.test(trimmed);
+      return /^0x[a-fA-F0-9]{40}$/.test(cleanAddr);
 
     case 'cosmos':
       // Cosmos Hub: cosmos1 followed by bech32 chars
-      return /^cosmos1[a-z0-9]{38,58}$/.test(trimmed);
+      return /^cosmos1[a-z0-9]{38,58}$/.test(cleanAddr.toLowerCase());
 
     case 'sui':
       // Sui: 0x followed by 64 hex characters (sometimes shorter or 66 total)
-      return /^0x[a-fA-F0-9]{2,64}$/.test(trimmed);
+      return /^0x[a-fA-F0-9]{2,64}$/.test(cleanAddr);
 
     case 'cardano':
       // Cardano: addr1 followed by bech32
-      return /^addr1[a-z0-9]{50,105}$/.test(trimmed);
+      return /^addr1[a-z0-9]{50,105}$/.test(cleanAddr.toLowerCase());
 
     default:
-      return trimmed.length > 5;
+      return cleanAddr.length > 5;
   }
 }
 

@@ -4,9 +4,10 @@ import { formatCurrency, formatPercentage } from '../core/decimal';
 import { DonutChart } from './chart';
 import { renderAssetsTable } from './assetsTable';
 import { renderTransactionsTable } from './transactionsTable';
-import { openAddTxModal, openManualPriceModal, populateAccountsList } from './modals';
+import { openAddTxModal, openManualPriceModal, populateAccountsList, openEditAccountModal } from './modals';
 import { cycleTheme, getStoredTheme } from '../core/theme';
 import { CHAINS_CONFIG, getExplorerUrl, shortenAddress } from '../core/onchain';
+
 
 
 let donutChartInstance: DonutChart | null = null;
@@ -269,6 +270,9 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
                         `
                             : ''
                         }
+                        <button type="button" class="btn btn-icon btn-sm btn-dash-edit-account" data-account-id="${acc.id}" title="Edit account & link address" style="width: 28px; height: 28px; font-size: 0.72rem;">
+                          ✏️
+                        </button>
                         <span class="status-indicator live" title="Active"></span>
                       </div>
                     </div>
@@ -428,6 +432,13 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
     });
   });
 
+  container.querySelectorAll<HTMLButtonElement>('.btn-dash-edit-account').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const accId = btn.dataset.accountId;
+      if (!accId) return;
+      openEditAccountModal(accId);
+    });
+  });
 
   container.querySelector('#btn-open-backup')?.addEventListener('click', () => {
     (document.getElementById('dialog-backup-restore') as HTMLDialogElement)?.showModal();

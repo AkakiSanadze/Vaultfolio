@@ -10,7 +10,13 @@ import {
 import { searchCoins, fetchSingleCoinPrice } from '../core/api';
 import { createBackupPayload, downloadBackupFile, validateAndPreviewBackup, restoreBackup } from '../core/backup';
 import { getVaultMetadata, getEncryptedRecord, clearVaultDatabase } from '../core/db';
-import { CHAINS_CONFIG, getExplorerUrl, shortenAddress, validateAddress } from '../core/onchain';
+import {
+  CHAINS_CONFIG,
+  getExplorerUrl,
+  shortenAddress,
+  validateAddress,
+  parseAndNormalizeAddress,
+} from '../core/onchain';
 
 
 export function setupModals(): void {
@@ -309,34 +315,164 @@ function setupAddTransactionModal(): void {
   });
 }
 
+export function openEditAccountModal(accountId: string): void {
+  const dialog = document.getElementById('dialog-accounts') as HTMLDialogElement;
+  if (!dialog) return;
+
+  populateAccountsList();
+  dialog.showModal();
+
+  const state = store.getState();
+  const acc = state.vault?.accounts.find((a) => a.id === accountId);
+  if (!acc) return;
+
+  const form = document.getElementById('form-add-account') as HTMLFormElement;
+  const editIdInput = document.getElementById('acc-edit-id') as HTMLInputElement;
+  const titleEl = document.getElementById('form-account-title');
+  const nameInput = document.getElementById('acc-name') as HTMLInputElement;
+  const typeSelect = document.getElementById('acc-type') as HTMLSelectElement;
+  const chainSelect = document.getElementById('acc-chain') as HTMLSelectElement;
+  const addressInput = document.getElementById('acc-address') as HTMLInputElement;
+  const notesInput = document.getElementById('acc-notes') as HTMLInputElement;
+  const submitBtn = document.getElementById('btn-submit-account') as HTMLButtonElement;
+  const cancelBtn = document.getElementById('btn-cancel-edit-account') as HTMLButtonElement;
+
+  if (editIdInput) editIdInput.value = acc.id;
+  if (titleEl) titleEl.textContent = `✏️ Edit Account: ${acc.name}`;
+  if (nameInput) nameInput.value = acc.name;
+  if (typeSelect) typeSelect.value = acc.type;
+  if (chainSelect) chainSelect.value = acc.chain || '';
+  if (addressInput) addressInput.value = acc.address || '';
+  if (notesInput) notesInput.value = acc.notes || '';
+  if (submitBtn) submitBtn.textContent = 'Save Changes & Sync';
+  if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+
+  form?.scrollIntoView({ behavior: 'smooth' });
+  if (addressInput) {
+    addressInput.focus();
+    addressInput.dispatchEvent(new Event('input'));
+  }
+}
+
 function setupAccountsModal(): void {
   const dialog = document.getElementById('dialog-accounts') as HTMLDialogElement;
   const form = document.getElementById('form-add-account') as HTMLFormElement;
   const syncAllBtn = document.getElementById('btn-sync-all-accounts');
   const chainSelect = document.getElementById('acc-chain') as HTMLSelectElement | null;
   const addressInput = document.getElementById('acc-address') as HTMLInputElement | null;
+  const nameInput = document.getElementById('acc-name') as HTMLInputElement | null;
+  const cancelBtn = document.getElementById('btn-cancel-edit-account') as HTMLButtonElement | null;
   if (!dialog || !form) return;
+
+  const resetFormState = () => {
+    form.reset();
+    const editIdInput = document.getElementById('acc-edit-id') as HTMLInputElement;
+    const titleEl = document.getElementById('form-account-title');
+    const submitBtn = document.getElementById('btn-submit-account') as HTMLButtonElement;
+    const feedback = document.getElementById('acc-address-feedback');
+
+    if (editIdInput) editIdInput.value = '';
+    if (titleEl) titleEl.textContent = '+ Add or Link Account';
+    if (submitBtn) submitBtn.textContent = 'Add Account';
+    if (cancelBtn) cancelBtn.style.display = 'none';
+    if (feedback) feedback.style.display = 'none';
+  };
+
+  cancelBtn?.addEventListener('click', () => {
+    resetFormState();
+  });
 
   chainSelect?.addEventListener('change', () => {
     const val = chainSelect.value as SupportedChain;
     if (val && CHAINS_CONFIG[val] && addressInput) {
       addressInput.placeholder = CHAINS_CONFIG[val].addressPlaceholder;
     } else if (addressInput) {
-      addressInput.placeholder = 'e.g. 0x..., bc1q..., cosmos1..., addr1...';
+      addressInput.placeholder = 'Paste address (bc1q..., 0x...) or mempool.space link';
+    }
+  });
+
+  // Live URL and address auto-detection
+  addressInput?.addEventListener('input', () => {
+    const val = addressInput.value.trim();
+    const feedback = document.getElementById('acc-address-feedback');
+    if (!val) {
+      if (feedback) feedback.style.display = 'none';
+      return;
+    }
+
+    const parsed = parseAndNormalizeAddress(val, (chainSelect?.value as SupportedChain) || undefined);
+    if (parsed) {
+      if (parsed.sourceType === 'explorer_url' || parsed.sourceType === 'uri_scheme') {
+        addressInput.value = parsed.address;
+      }
+      if (parsed.chain && chainSelect && (!chainSelect.value || parsed.sourceType !== 'raw_address')) {
+        chainSelect.value = parsed.chain;
+      }
+      if (feedback) {
+        const chainName = parsed.chain ? CHAINS_CONFIG[parsed.chain]?.name : 'Blockchain';
+        feedback.innerHTML = `✓ Detected <strong>${chainName}</strong> address (${shortenAddress(parsed.address)})`;
+        feedback.style.color = 'var(--color-green-light)';
+        feedback.style.display = 'block';
+      }
+    } else if (feedback) {
+      feedback.innerHTML = `⚠️ Address format not recognized. Please check network.`;
+      feedback.style.color = 'var(--color-gold)';
+      feedback.style.display = 'block';
+    }
+  });
+
+  // Auto-extract if user accidentally pasted URL/address into Name field
+  nameInput?.addEventListener('input', () => {
+    const val = nameInput.value.trim();
+    if (
+      val.includes('mempool.space') ||
+      val.includes('basescan.org') ||
+      val.includes('etherscan.io') ||
+      val.startsWith('bc1') ||
+      val.startsWith('1') ||
+      val.startsWith('3') ||
+      val.startsWith('0x') ||
+      val.startsWith('cosmos1') ||
+      val.startsWith('addr1')
+    ) {
+      const parsed = parseAndNormalizeAddress(val);
+      if (parsed && addressInput && !addressInput.value) {
+        addressInput.value = parsed.address;
+        if (parsed.chain && chainSelect) {
+          chainSelect.value = parsed.chain;
+        }
+        nameInput.value = `${CHAINS_CONFIG[parsed.chain || 'bitcoin']?.name || 'Crypto'} Wallet`;
+        const feedback = document.getElementById('acc-address-feedback');
+        if (feedback) {
+          feedback.innerHTML = `✓ Address extracted: <strong>${CHAINS_CONFIG[parsed.chain || 'bitcoin']?.name}</strong> (${shortenAddress(parsed.address)})`;
+          feedback.style.color = 'var(--color-green-light)';
+          feedback.style.display = 'block';
+        }
+      }
     }
   });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const nameInput = document.getElementById('acc-name') as HTMLInputElement;
+    const editId = (document.getElementById('acc-edit-id') as HTMLInputElement)?.value.trim();
+    const name = nameInput ? nameInput.value.trim() : '';
     const typeSelect = document.getElementById('acc-type') as HTMLSelectElement;
     const notesInput = document.getElementById('acc-notes') as HTMLInputElement;
 
-    const name = nameInput.value.trim();
     if (!name) return;
 
-    const chain = (chainSelect?.value as SupportedChain) || undefined;
-    const address = addressInput?.value.trim() || undefined;
+    let chain = (chainSelect?.value as SupportedChain) || undefined;
+    let address = addressInput?.value.trim() || undefined;
+
+    if (address) {
+      const parsed = parseAndNormalizeAddress(address, chain);
+      if (parsed && parsed.address) {
+        address = parsed.address;
+        if (!chain && parsed.chain) {
+          chain = parsed.chain;
+        }
+      }
+    }
 
     if (chain && !address) {
       alert('Please provide a public wallet address for the selected blockchain.');
@@ -356,43 +492,61 @@ function setupAccountsModal(): void {
       return;
     }
 
-    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const submitBtn = document.getElementById('btn-submit-account') as HTMLButtonElement;
     if (submitBtn) {
       submitBtn.setAttribute('disabled', 'true');
-      submitBtn.textContent = 'Adding Account...';
+      submitBtn.textContent = editId ? 'Saving changes...' : 'Adding Account...';
     }
 
     try {
-      await store.addAccount({
-        name,
-        type: typeSelect.value as AccountType,
-        chain,
-        address,
-        notes: notesInput.value.trim() || undefined,
-      });
+      if (editId) {
+        await store.updateAccount(editId, {
+          name,
+          type: typeSelect.value as AccountType,
+          chain,
+          address,
+          notes: notesInput.value.trim() || undefined,
+        });
 
-      form.reset();
-      populateAccountsList();
-
-      // If on-chain linked, trigger immediate sync
-      if (chain && address) {
-        const addedAcc = store.getState().vault?.accounts.slice(-1)[0];
-        if (addedAcc) {
+        if (chain && address) {
           try {
             if (submitBtn) submitBtn.textContent = 'Syncing on-chain...';
-            await store.syncAccount(addedAcc.id);
-            populateAccountsList();
+            await store.syncAccount(editId);
           } catch (syncErr) {
-            console.warn('Initial sync error:', syncErr);
+            console.warn('Sync error on edit:', syncErr);
+          }
+        }
+      } else {
+        await store.addAccount({
+          name,
+          type: typeSelect.value as AccountType,
+          chain,
+          address,
+          notes: notesInput.value.trim() || undefined,
+        });
+
+        // If on-chain linked, trigger immediate sync
+        if (chain && address) {
+          const addedAcc = store.getState().vault?.accounts.slice(-1)[0];
+          if (addedAcc) {
+            try {
+              if (submitBtn) submitBtn.textContent = 'Syncing on-chain...';
+              await store.syncAccount(addedAcc.id);
+            } catch (syncErr) {
+              console.warn('Initial sync error:', syncErr);
+            }
           }
         }
       }
+
+      resetFormState();
+      populateAccountsList();
     } catch (err) {
-      alert(`Failed to add account: ${(err as Error).message}`);
+      alert(`Failed to save account: ${(err as Error).message}`);
     } finally {
       if (submitBtn) {
         submitBtn.removeAttribute('disabled');
-        submitBtn.textContent = 'Add Account';
+        submitBtn.textContent = editId ? 'Save Changes & Sync' : 'Add Account';
       }
     }
   });
@@ -407,7 +561,7 @@ function setupAccountsModal(): void {
       if (res.errors.length > 0) {
         alert(`Synced ${res.totalSynced} accounts with some warnings:\n${res.errors.join('\n')}`);
       } else if (res.totalSynced === 0) {
-        alert('No accounts have a linked blockchain address. Add a public address to an account to enable auto-sync.');
+        alert('No accounts have a linked blockchain address. Add or edit an account to link an address.');
       } else {
         alert(`✓ Successfully synced ${res.totalSynced} on-chain account(s)!`);
       }
@@ -420,7 +574,7 @@ function setupAccountsModal(): void {
     }
   });
 
-  // Wire up container actions (Sync single account & Delete account)
+  // Wire up container actions (Sync single account, Edit account & Delete account)
   const listContainer = document.getElementById('accounts-list-container');
   listContainer?.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
@@ -443,6 +597,15 @@ function setupAccountsModal(): void {
         syncBtn.removeAttribute('disabled');
         syncBtn.innerHTML = originalHtml;
       }
+      return;
+    }
+
+    // Edit account
+    const editBtn = target.closest<HTMLButtonElement>('.btn-edit-account');
+    if (editBtn) {
+      const accId = editBtn.dataset.accountId;
+      if (!accId) return;
+      openEditAccountModal(accId);
       return;
     }
 
@@ -522,6 +685,9 @@ export function populateAccountsList(): void {
                   `
                   : ''
               }
+              <button type="button" class="btn btn-secondary btn-sm btn-edit-account" data-account-id="${acc.id}" title="Edit account" style="padding: 4px 8px; font-size: 0.72rem;">
+                ✏️ Edit
+              </button>
               <button type="button" class="btn btn-danger btn-sm btn-delete-account" data-account-id="${acc.id}" title="Delete account" style="padding: 4px 8px; font-size: 0.72rem;">
                 ✕
               </button>
