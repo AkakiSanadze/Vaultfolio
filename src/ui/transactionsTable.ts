@@ -37,7 +37,8 @@ export function renderTransactionsTable(
   const endIdx = Math.min(startIdx + PAGE_SIZE, sorted.length);
   const pageItems = sorted.slice(startIdx, endIdx);
 
-  const rows = pageItems
+  // Desktop rows
+  const desktopRows = pageItems
     .map((tx) => {
       const typeBadgeClass =
         tx.type === 'buy'
@@ -105,6 +106,77 @@ export function renderTransactionsTable(
     })
     .join('');
 
+  // Mobile cards
+  const mobileCards = pageItems
+    .map((tx) => {
+      const typeBadgeClass =
+        tx.type === 'buy'
+          ? 'tx-badge-buy'
+          : tx.type === 'sell'
+          ? 'tx-badge-sell'
+          : tx.type === 'transfer'
+          ? 'tx-badge-transfer'
+          : 'tx-badge-initial';
+
+      const typeLabel =
+        tx.type === 'buy'
+          ? 'BUY'
+          : tx.type === 'sell'
+          ? 'SELL'
+          : tx.type === 'transfer'
+          ? 'TRANSFER'
+          : 'INITIAL';
+
+      const dateStr = new Date(tx.occurredAt).toLocaleString(undefined, {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      });
+
+      const fromAccountName = accountMap.get(tx.accountId) || 'Unknown';
+      const toAccountName = tx.toAccountId ? accountMap.get(tx.toAccountId) || 'Unknown' : null;
+      const accountDesc = toAccountName ? `${fromAccountName} → ${toAccountName}` : fromAccountName;
+
+      const totalFiat = (parseFloat(tx.quantity) * parseFloat(tx.unitPrice)).toString();
+      const symbol = getAssetSymbol(tx.assetId);
+      const network = tx.network || getAssetNetwork(tx.assetId);
+
+      return `
+        <div class="mobile-tx-card" data-id="${tx.id}">
+          <div class="mobile-tx-top">
+            <div class="mobile-tx-left-meta">
+              <span class="tx-badge ${typeBadgeClass}">${typeLabel}</span>
+              <span class="mobile-tx-date">${dateStr}</span>
+            </div>
+            <div class="mobile-tx-fiat tabular-nums">
+              ${formatCurrency(totalFiat, currency, isMasked)}
+            </div>
+          </div>
+
+          <div class="mobile-tx-mid">
+            <div class="mobile-tx-crypto">
+              <span class="tabular-nums" style="font-weight: 600;">${formatCrypto(tx.quantity, 6, isMasked)} ${symbol}</span>
+              ${network ? `<span class="badge-network badge-network-${network.toLowerCase()}">${network}</span>` : ''}
+            </div>
+            <div class="mobile-tx-price tabular-nums">
+              @ ${formatCurrency(tx.unitPrice, currency, isMasked)}
+            </div>
+          </div>
+
+          <div class="mobile-tx-bot">
+            <div class="mobile-tx-account-line">
+              <span class="mobile-tx-account-name">${accountDesc}</span>
+              ${parseFloat(tx.feeAmount) > 0 ? `<span class="mobile-tx-fee-tag">Fee: ${formatCurrency(tx.feeAmount, currency, isMasked)}</span>` : ''}
+              ${tx.notes ? `<span class="mobile-tx-notes-tag" title="${tx.notes}">${tx.notes}</span>` : ''}
+            </div>
+            <button class="btn btn-danger btn-sm btn-delete-tx" data-id="${tx.id}" title="Delete transaction">
+              ✕
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
   const paginationHtml =
     totalPages > 1
       ? `
@@ -128,7 +200,8 @@ export function renderTransactionsTable(
   `;
 
   container.innerHTML = `
-    <div class="table-container">
+    <!-- Desktop Table (>= 769px) -->
+    <div class="table-container desktop-table-view">
       <table class="table-modern">
         <thead>
           <tr>
@@ -144,10 +217,16 @@ export function renderTransactionsTable(
           </tr>
         </thead>
         <tbody>
-          ${rows}
+          ${desktopRows}
         </tbody>
       </table>
     </div>
+
+    <!-- Mobile Native List (<= 768px) -->
+    <div class="mobile-tx-list">
+      ${mobileCards}
+    </div>
+
     ${paginationHtml}
   `;
 

@@ -3,6 +3,9 @@ import { formatCurrency, formatCrypto, formatPercentage } from '../core/decimal'
 import { getAssetColor } from './chart';
 import { store } from '../state/store';
 
+// Keep track of expanded mobile asset cards across re-renders
+const expandedAssetIds = new Set<string>();
+
 export function renderAssetsTable(
   container: HTMLElement,
   summary: PortfolioSummary,
@@ -52,7 +55,8 @@ export function renderAssetsTable(
     return;
   }
 
-  const rowsHtml = summary.assets
+  // --- Desktop Table Rows (>= 769px) ---
+  const desktopRowsHtml = summary.assets
     .map((asset, idx) => {
       const color = getAssetColor(asset.assetId, idx);
       const isPnLPositive = parseFloat(asset.unrealizedPnL) >= 0;
@@ -141,8 +145,116 @@ export function renderAssetsTable(
     })
     .join('');
 
+  // --- Mobile Native List Items (<= 768px) ---
+  const mobileListHtml = summary.assets
+    .map((asset, idx) => {
+      const color = getAssetColor(asset.assetId, idx);
+      const isPnLPositive = parseFloat(asset.unrealizedPnL) >= 0;
+      const is24hPositive = parseFloat(asset.change24h) >= 0;
+      const isExpanded = expandedAssetIds.has(asset.assetId);
+
+      return `
+        <div class="mobile-asset-card ${isExpanded ? 'is-expanded' : ''}" data-asset-id="${asset.assetId}">
+          <div class="mobile-asset-header" role="button" tabindex="0" aria-expanded="${isExpanded}">
+            <div class="mobile-asset-left">
+              <div class="asset-icon-wrapper mobile-icon">
+                ${
+                  asset.iconUrl
+                    ? `<img src="${asset.iconUrl}" alt="${asset.symbol}" class="asset-icon-img" loading="lazy" />
+                       <div class="asset-icon-placeholder" style="display: none; background-color: ${color}20; color: ${color}; border-color: ${color}40;">
+                         ${asset.symbol.slice(0, 3)}
+                       </div>`
+                    : `<div class="asset-icon-placeholder" style="background-color: ${color}20; color: ${color}; border-color: ${color}40;">
+                         ${asset.symbol.slice(0, 3)}
+                       </div>`
+                }
+              </div>
+              <div class="mobile-asset-info">
+                <div class="mobile-asset-title-line">
+                  <span class="asset-symbol">${asset.symbol}</span>
+                  ${
+                    asset.network
+                      ? `<span class="badge-network badge-network-${asset.network.toLowerCase()}">${asset.network}</span>`
+                      : ''
+                  }
+                </div>
+                <div class="mobile-asset-subtitle">
+                  <span class="tabular-nums">${formatCrypto(asset.totalQuantity, 6, isMasked)}</span> ${asset.symbol}
+                </div>
+              </div>
+            </div>
+
+            <div class="mobile-asset-right">
+              <div class="mobile-asset-val tabular-nums">
+                ${formatCurrency(asset.totalValue, currency, isMasked)}
+              </div>
+              <div class="mobile-asset-sub-val">
+                <span class="tabular-nums" style="color: var(--text-secondary);">${formatCurrency(asset.currentPrice, currency, false)}</span>
+                <span class="badge-pill ${is24hPositive ? 'badge-green' : 'badge-red'} tabular-nums">
+                  ${is24hPositive ? '↑' : '↓'} ${formatPercentage(asset.change24h, false)}
+                </span>
+              </div>
+            </div>
+
+            <div class="mobile-asset-chevron" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Native Accordion Drawer with Detailed Metrics -->
+          <div class="mobile-asset-drawer">
+            <div class="mobile-asset-drawer-content">
+              <div class="mobile-asset-meta-grid">
+                <div class="mobile-meta-cell">
+                  <span class="mobile-meta-label">Asset Name</span>
+                  <span class="mobile-meta-value">${asset.name}</span>
+                </div>
+                <div class="mobile-meta-cell">
+                  <span class="mobile-meta-label">Avg Buy Price</span>
+                  <span class="mobile-meta-value tabular-nums">${formatCurrency(asset.averageBuyPrice, currency, isMasked)}</span>
+                </div>
+                <div class="mobile-meta-cell">
+                  <span class="mobile-meta-label">Unrealized P&L</span>
+                  <span class="mobile-meta-value tabular-nums" style="color: ${isPnLPositive ? 'var(--color-green-light)' : 'var(--color-red-light)'}; font-weight: 600;">
+                    ${formatCurrency(asset.unrealizedPnL, currency, isMasked)}
+                    <span style="font-size: 0.72rem; font-weight: 500; opacity: 0.85;">(${formatPercentage(asset.unrealizedPnLPercentage, isMasked)})</span>
+                  </span>
+                </div>
+                <div class="mobile-meta-cell">
+                  <span class="mobile-meta-label">Allocation</span>
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    <span class="mobile-meta-value tabular-nums">${formatPercentage(asset.allocationPercentage, isMasked)}</span>
+                    <div style="flex: 1; max-width: 60px; height: 5px; background: var(--bg-surface-3); border-radius: 99px; overflow: hidden;">
+                      <div style="width: ${Math.min(100, parseFloat(asset.allocationPercentage))}%; height: 100%; background: ${color}; border-radius: 99px;"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mobile-asset-actions">
+                <button class="btn btn-secondary btn-sm btn-action-add" data-asset="${asset.assetId}" title="Record Buy/Sell/Transfer">
+                  + Add Transaction
+                </button>
+                <button class="btn btn-secondary btn-sm btn-action-price" data-asset="${asset.assetId}" data-price="${asset.currentPrice}" title="Set Manual Price Override">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                  </svg>
+                  Manual Price
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
   container.innerHTML = `
-    <div class="table-container">
+    <!-- Desktop Table View (>= 769px) -->
+    <div class="table-container desktop-table-view">
       <table class="table-modern">
         <thead>
           <tr>
@@ -158,15 +270,21 @@ export function renderAssetsTable(
           </tr>
         </thead>
         <tbody>
-          ${rowsHtml}
+          ${desktopRowsHtml}
         </tbody>
       </table>
     </div>
+
+    <!-- Mobile Native Asset List (<= 768px) -->
+    <div class="mobile-asset-list">
+      ${mobileListHtml}
+    </div>
   `;
 
-  // Attach button events
+  // Attach button events (triggers on both desktop table and mobile drawer)
   container.querySelectorAll('.btn-action-add').forEach((btn) => {
     btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const assetId = (e.currentTarget as HTMLElement).dataset.asset;
       onAddTxClick(assetId);
     });
@@ -174,10 +292,37 @@ export function renderAssetsTable(
 
   container.querySelectorAll('.btn-action-price').forEach((btn) => {
     btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const assetId = (e.currentTarget as HTMLElement).dataset.asset;
       const currentPrice = (e.currentTarget as HTMLElement).dataset.price || '0';
       if (assetId) {
         onManualPriceClick(assetId, currentPrice);
+      }
+    });
+  });
+
+  // Attach Mobile Accordion Toggle events
+  container.querySelectorAll('.mobile-asset-card').forEach((card) => {
+    const header = card.querySelector('.mobile-asset-header');
+    const assetId = (card as HTMLElement).dataset.assetId;
+
+    const toggleAccordion = () => {
+      const isNowExpanded = card.classList.toggle('is-expanded');
+      header?.setAttribute('aria-expanded', isNowExpanded ? 'true' : 'false');
+      if (assetId) {
+        if (isNowExpanded) {
+          expandedAssetIds.add(assetId);
+        } else {
+          expandedAssetIds.delete(assetId);
+        }
+      }
+    };
+
+    header?.addEventListener('click', toggleAccordion);
+    header?.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Enter' || (e as KeyboardEvent).key === ' ') {
+        e.preventDefault();
+        toggleAccordion();
       }
     });
   });

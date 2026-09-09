@@ -656,3 +656,321 @@ dialog.modal-dialog::backdrop {
   background: var(--color-gold-bg);
   color: var(--color-gold);
 }
+
+/* ==========================================================================
+   Responsive Desktop vs Native Mobile Views (App-like Feel)
+   ========================================================================== */
+
+@media (min-width: 769px) {
+  .mobile-asset-list,
+  .mobile-tx-list {
+    display: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .desktop-table-view {
+    display: none !important;
+  }
+
+  .table-container {
+    overflow-x: hidden !important;
+    max-height: none !important;
+  }
+}
+
+/* Mobile Native Asset Cards */
+.mobile-asset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.mobile-asset-card {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform 0.12s ease;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+}
+
+.mobile-asset-card:active {
+  background: var(--bg-surface-hover);
+  transform: scale(0.992);
+}
+
+.mobile-asset-card.is-expanded {
+  border-color: var(--border-medium);
+  background: var(--bg-surface-2);
+}
+
+.mobile-asset-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  gap: 10px;
+}
+
+.mobile-asset-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.asset-icon-wrapper.mobile-icon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+.asset-icon-wrapper.mobile-icon .asset-icon-img,
+.asset-icon-wrapper.mobile-icon .asset-icon-placeholder {
+  width: 38px;
+  height: 38px;
+  font-size: 0.78rem;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.mobile-asset-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.mobile-asset-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-asset-title-line .asset-symbol {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.mobile-asset-subtitle {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mobile-asset-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.mobile-asset-val {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.mobile-asset-sub-val {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+}
+
+.mobile-asset-chevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+  padding-left: 2px;
+  flex-shrink: 0;
+}
+
+.mobile-asset-card.is-expanded .mobile-asset-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+/* Accordion Drawer */
+.mobile-asset-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.mobile-asset-card.is-expanded .mobile-asset-drawer {
+  grid-template-rows: 1fr;
+}
+
+.mobile-asset-drawer-content {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 14px;
+  transition: padding 0.24s ease;
+}
+
+.mobile-asset-card.is-expanded .mobile-asset-drawer-content {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-1);
+}
+
+.mobile-asset-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.mobile-meta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mobile-meta-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.mobile-meta-value {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mobile-asset-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.mobile-asset-actions .btn {
+  flex: 1;
+}
+
+/* Mobile Transaction List & Cards */
+.mobile-tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.mobile-tx-card {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  touch-action: pan-y;
+  transition: background var(--transition-fast);
+}
+
+.mobile-tx-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mobile-tx-left-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-tx-date {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.mobile-tx-fiat {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.mobile-tx-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mobile-tx-crypto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
+.mobile-tx-price {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.mobile-tx-bot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mobile-tx-account-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  min-width: 0;
+  flex: 1;
+}
+
+.mobile-tx-fee-tag {
+  color: var(--text-muted);
+}
+
+.mobile-tx-notes-tag {
+  background: var(--bg-surface-3);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

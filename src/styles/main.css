@@ -508,6 +508,12 @@ html, body {
 
 /* Mobile & iPhone PWA Optimizations */
 @media (max-width: 768px) {
+  html, body {
+    overflow-x: hidden;
+    width: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   .app-header {
     padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
   }
@@ -540,6 +546,18 @@ html, body {
   .app-container {
     padding: 16px 16px calc(48px + env(safe-area-inset-bottom, 0px));
     gap: 20px;
+    max-width: 100vw;
+    overflow-x: hidden;
+    box-sizing: border-box;
+  }
+
+  .card {
+    border-radius: var(--radius-lg);
+    overflow-x: hidden;
+  }
+
+  .card-body {
+    overflow-x: hidden;
   }
 
   .kpi-card {
