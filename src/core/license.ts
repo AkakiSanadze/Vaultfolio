@@ -1,17 +1,17 @@
 import { LicensePayload, SignedLicense } from './models';
-import { base64ToUint8Array, stringToUtf8 } from './crypto';
+import { base64ToUint8Array, stringToUtf8, utf8ToString } from './crypto';
 
 // Embedded SPKI Public Key for Vaultfolio Lifetime Pro licenses
 export const VAULTFOLIO_PUBLIC_KEY_SPKI_B64 =
-  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKI5Wpz6UkxhVq66fPfWq6PCDR54j8AKdriZl/4nCNd/TUo/Tnvi8F1OSidTTIee26hrZnYGKDMfK5OxvSo8wBQ==';
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWj5WVGzq0ykvyy74NVLd1iq/VX99pwq4M6rKbSQgHQLVph5WK9nEg2aucUYZKh7iI9v5jen9lXcWHS1HuHRNGg==';
 
 let cachedCryptoPublicKey: CryptoKey | null = null;
 
-async function getPublicKey(): Promise<CryptoKey> {
-  if (cachedCryptoPublicKey) return cachedCryptoPublicKey;
+async function getPublicKey(publicKeySpkiB64?: string): Promise<CryptoKey> {
+  if (!publicKeySpkiB64 && cachedCryptoPublicKey) return cachedCryptoPublicKey;
 
-  const keyBytes = base64ToUint8Array(VAULTFOLIO_PUBLIC_KEY_SPKI_B64);
-  cachedCryptoPublicKey = await crypto.subtle.importKey(
+  const keyBytes = base64ToUint8Array(publicKeySpkiB64 || VAULTFOLIO_PUBLIC_KEY_SPKI_B64);
+  const imported = await crypto.subtle.importKey(
     'spki',
     keyBytes as unknown as BufferSource,
     {
@@ -21,7 +21,11 @@ async function getPublicKey(): Promise<CryptoKey> {
     true,
     ['verify']
   );
-  return cachedCryptoPublicKey;
+
+  if (!publicKeySpkiB64) {
+    cachedCryptoPublicKey = imported;
+  }
+  return imported;
 }
 
 export function canonicalSerialize(payload: LicensePayload): Uint8Array {
@@ -35,7 +39,8 @@ export function canonicalSerialize(payload: LicensePayload): Uint8Array {
 }
 
 export async function verifyLicenseKey(
-  rawLicenseString: string
+  rawLicenseString: string,
+  publicKeySpkiB64?: string
 ): Promise<{ valid: boolean; payload?: LicensePayload; error?: string }> {
   try {
     const trimmed = rawLicenseString.trim();
@@ -47,7 +52,7 @@ export async function verifyLicenseKey(
     let decodedJson = trimmed;
     if (!trimmed.startsWith('{')) {
       try {
-        decodedJson = atob(trimmed);
+        decodedJson = utf8ToString(base64ToUint8Array(trimmed));
       } catch {
         return { valid: false, error: 'Invalid license format (not Base64 or JSON).' };
       }
@@ -67,7 +72,7 @@ export async function verifyLicenseKey(
 
     const canonicalBytes = canonicalSerialize(payload);
     const signatureBytes = base64ToUint8Array(signature);
-    const publicKey = await getPublicKey();
+    const publicKey = await getPublicKey(publicKeySpkiB64);
 
     const isValid = await crypto.subtle.verify(
       {

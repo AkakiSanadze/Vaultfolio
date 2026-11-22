@@ -4,6 +4,8 @@ import {
   PortfolioSummary,
   AssetSummary,
   PriceRecord,
+  Transaction,
+  CustomAssetMeta,
   STANDARD_PRIVACY_ASSETS,
   COMMON_ASSET_ALIASES,
 } from './models';
@@ -22,19 +24,24 @@ export function calculatePortfolioSummary(
 ): PortfolioSummary {
   const { transactions, accounts, manualPrices } = vault;
 
-  // Group transactions by assetId
-  const assetIds = new Set<string>();
-  transactions.forEach((tx) => assetIds.add(tx.assetId));
-
-  // Sort transactions chronologically
+  // Sort transactions chronologically and group by assetId in a single pass
   const sortedTx = [...transactions].sort(
     (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()
   );
 
+  const txByAsset = new Map<string, Transaction[]>();
+  for (const tx of sortedTx) {
+    const list = txByAsset.get(tx.assetId);
+    if (list) {
+      list.push(tx);
+    } else {
+      txByAsset.set(tx.assetId, [tx]);
+    }
+  }
+
   const assetSummaries: AssetSummary[] = [];
 
-  assetIds.forEach((assetId) => {
-    const txList = sortedTx.filter((t) => t.assetId === assetId);
+  txByAsset.forEach((txList, assetId) => {
     let totalQty = new Decimal(0);
     const lots: PurchaseLot[] = [];
     const accountBalances = new Map<string, Decimal>();
@@ -144,8 +151,11 @@ export function calculatePortfolioSummary(
       ? mul(div(unrealizedPnL, totalCostBasis), 100)
       : new Decimal(0);
 
-    // 24h change value: totalValue * (change24h / 100)
-    const change24hValue = mul(totalValue, div(change24h, 100));
+    // 24h change value: totalValue - (totalValue / (1 + change24h / 100))
+    const factor = add(1, div(change24h, 100));
+    const change24hValue = factor.greaterThan(0)
+      ? sub(totalValue, div(totalValue, factor))
+      : new Decimal(0);
 
     // Resolve name, symbol, iconUrl, and network
     const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
@@ -219,8 +229,9 @@ export function calculatePortfolioSummary(
     ? mul(div(totalUnrealizedPnL, totalPortfolioCostBasis), 100)
     : new Decimal(0);
 
-  const total24hChangePercentage = isPositive(totalPortfolioValue)
-    ? mul(div(totalPortfolio24hChangeValue, totalPortfolioValue), 100)
+  const prevTotalPortfolioValue = sub(totalPortfolioValue, totalPortfolio24hChangeValue);
+  const total24hChangePercentage = isPositive(prevTotalPortfolioValue)
+    ? mul(div(totalPortfolio24hChangeValue, prevTotalPortfolioValue), 100)
     : new Decimal(0);
 
   return {
@@ -234,21 +245,31 @@ export function calculatePortfolioSummary(
   };
 }
 
-export function getAssetSymbol(assetId: string): string {
+export function getAssetSymbol(
+  assetId: string,
+  customAssets?: Record<string, CustomAssetMeta>
+): string {
   const lower = assetId.toLowerCase();
   const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
   if (known) return known.symbol;
   const alias = COMMON_ASSET_ALIASES[lower];
   if (alias) return alias.symbol;
+  const custom = customAssets?.[assetId] || customAssets?.[lower];
+  if (custom?.symbol) return custom.symbol;
   return assetId.toUpperCase();
 }
 
-export function getAssetNetwork(assetId: string): string | undefined {
+export function getAssetNetwork(
+  assetId: string,
+  customAssets?: Record<string, CustomAssetMeta>
+): string | undefined {
   const lower = assetId.toLowerCase();
   const known = STANDARD_PRIVACY_ASSETS.find((a) => a.id === assetId || a.coingeckoId === assetId || a.symbol.toLowerCase() === lower);
   if (known?.network) return known.network;
   const alias = COMMON_ASSET_ALIASES[lower];
   if (alias?.network) return alias.network;
+  const custom = customAssets?.[assetId] || customAssets?.[lower];
+  if (custom?.network) return custom.network;
   return undefined;
 }
 

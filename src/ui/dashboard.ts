@@ -1,12 +1,13 @@
 import { store, AppState } from '../state/store';
 import { calculatePortfolioSummary } from '../core/portfolio';
 import { formatCurrency, formatPercentage } from '../core/decimal';
-import { DonutChart } from './chart';
+import { DonutChart, getAssetColor } from './chart';
 import { renderAssetsTable } from './assetsTable';
 import { renderTransactionsTable } from './transactionsTable';
 import { openAddTxModal, openManualPriceModal, populateAccountsList, openEditAccountModal } from './modals';
 import { cycleTheme, getStoredTheme } from '../core/theme';
 import { CHAINS_CONFIG, getExplorerUrl, shortenAddress } from '../core/onchain';
+import { escapeHtml } from './escape';
 
 
 
@@ -73,7 +74,7 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
           <!-- Price API Status -->
           <div class="status-pill" title="Price API Mode: ${vault.settings.privacyMode.toUpperCase()}">
             <span class="status-indicator ${priceStatus}"></span>
-            <span>${priceStatus === 'live' ? 'Live Prices' : priceStatus === 'cache' ? 'Cached Prices' : 'Offline'}</span>
+            <span>${priceStatus === 'live' ? 'Live Prices' : priceStatus === 'cache' ? 'Cached Prices' : priceStatus === 'error' ? 'Price Error' : 'Offline'}</span>
           </div>
 
           <!-- Auto-Lock Timer -->
@@ -206,7 +207,7 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
                 <canvas id="allocation-chart" class="chart-canvas"></canvas>
                 <div class="chart-center-text">
                   <div id="chart-center-val" class="chart-center-val tabular-nums maskable">
-                    ${summary.assets.length > 0 ? summary.assets[0].symbol : '—'}
+                    ${summary.assets.length > 0 ? escapeHtml(summary.assets[0].symbol) : '—'}
                   </div>
                   <div id="chart-center-sub" class="chart-center-sub">Top Asset</div>
                 </div>
@@ -217,14 +218,14 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
                 ${summary.assets
                   .slice(0, 5)
                   .map(
-                    (a) => `
+                    (a, idx) => `
                   <div class="legend-row">
                     <div class="legend-left">
-                      <span class="legend-dot" style="background-color: var(--accent);"></span>
-                      <span style="font-weight: 600;">${a.symbol}</span>
-                      <span style="color: var(--text-secondary); font-size: 0.72rem;">${a.name}</span>
+                      <span class="legend-dot" style="background-color: ${getAssetColor(a.assetId, idx)};"></span>
+                      <span style="font-weight: 600;">${escapeHtml(a.symbol)}</span>
+                      <span style="color: var(--text-secondary); font-size: 0.72rem;">${escapeHtml(a.name)}</span>
                     </div>
-                    <span class="legend-pct tabular-nums maskable">${formatPercentage(a.allocationPercentage, isMasked)}</span>
+                    <span class="legend-pct tabular-nums maskable">${formatPercentage(a.allocationPercentage, isMasked, false)}</span>
                   </div>
                 `
                   )
@@ -254,12 +255,12 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
                     <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--bg-surface-2); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);">
                       <div style="min-width: 0;">
                         <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                          <span>${acc.name}</span>
+                          <span>${escapeHtml(acc.name)}</span>
                           ${chainCfg ? `<span class="badge-network badge-network-${chainCfg.id}">${chainCfg.name}</span>` : ''}
                         </div>
                         <div style="font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; margin-top: 2px;">
                           ${acc.type.replace('_', ' ')}
-                          ${shortAddr ? ` • <span style="font-family: monospace; color: var(--accent);">${shortAddr}</span>` : ''}
+                          ${shortAddr ? ` • <span style="font-family: monospace; color: var(--accent);">${escapeHtml(shortAddr)}</span>` : ''}
                         </div>
                       </div>
                       <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
@@ -348,7 +349,8 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
       vault.accounts,
       currency,
       isMasked,
-      (id) => store.deleteTransaction(id)
+      (id) => store.deleteTransaction(id),
+      vault.customAssets
     );
   }
 
@@ -365,7 +367,9 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
     window.scrollTo({ top: prevScrollY, behavior: 'instant' });
   }
 
-  // Initialize and draw HTML5 Canvas Donut Chart
+  // Initialize and draw HTML5 Canvas Donut Chart (clean up previous listener first)
+  donutChartInstance?.destroy();
+  donutChartInstance = null;
   const chartCanvas = container.querySelector<HTMLCanvasElement>('#allocation-chart');
   if (chartCanvas) {
     donutChartInstance = new DonutChart(chartCanvas);
@@ -396,6 +400,10 @@ export function renderDashboard(container: HTMLElement, state: AppState): void {
       const themeSelect = document.getElementById('setting-theme') as HTMLSelectElement | null;
       if (themeSelect) {
         themeSelect.value = vault.settings.theme || 'system';
+      }
+      const hideZeroCheckbox = document.getElementById('setting-hide-zero') as HTMLInputElement | null;
+      if (hideZeroCheckbox) {
+        hideZeroCheckbox.checked = Boolean(vault.settings.hideZeroBalances);
       }
       dialog.showModal();
     }

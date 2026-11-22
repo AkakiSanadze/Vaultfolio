@@ -20,8 +20,12 @@ interface CachedEntry {
 
 const memoryCache = new Map<string, CachedEntry>();
 const searchCache = new Map<string, { results: SearchCoinResult[]; timestamp: number }>();
-let inFlightRequest: Promise<Record<string, PriceRecord>> | null = null;
+let inFlightRequest: { key: string; promise: Promise<Record<string, PriceRecord>> } | null = null;
 let rateLimitUntil = 0;
+
+function cacheKey(vsCurrency: string, coinId: string): string {
+  return `${vsCurrency}:${coinId}`;
+}
 
 function resolveCanonicalCoinId(
   heldId: string,
@@ -44,11 +48,15 @@ export async function fetchAssetPrices(
 ): Promise<{ prices: Record<string, PriceRecord>; isRateLimited: boolean; error?: string }> {
   const result: Record<string, PriceRecord> = {};
   const now = Date.now();
+  const vsCurrency = currency.toLowerCase();
 
-  // Populate from existing cache first
+  // Populate from existing currency-scoped cache first
   heldAssetIds.forEach((id) => {
     const canonical = resolveCanonicalCoinId(id, customAssets);
-    const cached = memoryCache.get(canonical) || memoryCache.get(id) || memoryCache.get(id.toLowerCase());
+    const cached =
+      memoryCache.get(cacheKey(vsCurrency, canonical)) ||
+      memoryCache.get(cacheKey(vsCurrency, id)) ||
+      memoryCache.get(cacheKey(vsCurrency, id.toLowerCase()));
     if (cached) {
       const isStale = now - cached.timestamp > CACHE_TTL_MS;
       result[id] = {
@@ -90,7 +98,7 @@ export async function fetchAssetPrices(
 
   // Filter out IDs that were refreshed recently (< 60s)
   const expiredIds = Array.from(idsToFetch).filter((id) => {
-    const cached = memoryCache.get(id);
+    const cached = memoryCache.get(cacheKey(vsCurrency, id));
     return !cached || now - cached.timestamp >= CACHE_TTL_MS / 2;
   });
 
@@ -98,17 +106,18 @@ export async function fetchAssetPrices(
     return { prices: result, isRateLimited: false };
   }
 
-  // Deduplicate concurrent requests
-  if (inFlightRequest) {
+  const requestKey = `${vsCurrency}:${privacyMode}:${[...expiredIds].sort().join(',')}`;
+
+  // Deduplicate concurrent requests for the same currency & asset set
+  if (inFlightRequest && inFlightRequest.key === requestKey) {
     try {
-      const concurrentPrices = await inFlightRequest;
-      return { prices: { ...result, ...concurrentPrices }, isRateLimited: false };
+      const concurrentPrices = await inFlightRequest.promise;
+      return { prices: { ...result, ...concurrentPrices }, isRateLimited: Date.now() < rateLimitUntil };
     } catch {
-      return { prices: result, isRateLimited: false };
+      return { prices: result, isRateLimited: Date.now() < rateLimitUntil };
     }
   }
 
-  const vsCurrency = currency.toLowerCase();
   const idsQuery = expiredIds.join(',');
   const url = `${COINGECKO_BASE_URL}/simple/price?ids=${encodeURIComponent(
     idsQuery
@@ -151,7 +160,7 @@ export async function fetchAssetPrices(
             const priceStr = rawPrice.toString();
             const changeStr = typeof rawChange === 'number' ? rawChange.toFixed(2) : '0';
 
-            memoryCache.set(coinId, {
+            memoryCache.set(cacheKey(vsCurrency, coinId), {
               price: priceStr,
               change24h: changeStr,
               timestamp: updatedNow,
@@ -160,7 +169,7 @@ export async function fetchAssetPrices(
             // Also populate memory cache for known aliases of this coin
             for (const [aliasKey, aliasMeta] of Object.entries(COMMON_ASSET_ALIASES)) {
               if (aliasMeta.coingeckoId === coinId || aliasMeta.id === coinId) {
-                memoryCache.set(aliasKey, {
+                memoryCache.set(cacheKey(vsCurrency, aliasKey), {
                   price: priceStr,
                   change24h: changeStr,
                   timestamp: updatedNow,
@@ -188,59 +197,106 @@ export async function fetchAssetPrices(
       // DexScreener fallback for assets with missing prices (e.g. Cardano / Base native tokens)
       const missingAssetIds = heldAssetIds.filter((id) => !result[id]?.price || result[id]?.price === '0');
       if (missingAssetIds.length > 0) {
-        for (const missingId of missingAssetIds) {
-          const lower = missingId.toLowerCase();
-          const meta = customAssets?.[missingId] || customAssets?.[lower] || COMMON_ASSET_ALIASES[lower] || COMMON_ASSET_ALIASES[missingId];
-          const searchTerm = meta?.symbol || missingId;
-          try {
-            const dsRes = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(searchTerm)}`);
-            if (dsRes.ok) {
-              const dsData = await dsRes.json();
-              if (Array.isArray(dsData.pairs) && dsData.pairs.length > 0) {
-                const network = meta?.network?.toLowerCase();
-                const pair = dsData.pairs.find((p: any) =>
-                  network && p.chainId?.toLowerCase() === network &&
-                  (!meta?.symbol || p.baseToken?.symbol?.toUpperCase() === meta.symbol.toUpperCase())
-                ) || dsData.pairs.find((p: any) =>
-                  !meta?.symbol || p.baseToken?.symbol?.toUpperCase() === meta.symbol.toUpperCase()
+        let usdToQuoteRate = 1;
+        if (vsCurrency !== 'usd') {
+          const usdStable =
+            memoryCache.get(cacheKey(vsCurrency, 'usd-coin')) ||
+            memoryCache.get(cacheKey(vsCurrency, 'tether'));
+          if (usdStable) {
+            usdToQuoteRate = parseFloat(usdStable.price) || 0;
+          } else {
+            // Fetch USD->vsCurrency rate via usd-coin before converting DexScreener USD prices
+            const stablePrice = await fetchSingleCoinPrice('usd-coin', currency);
+            usdToQuoteRate = stablePrice ? parseFloat(stablePrice.price) || 0 : 0;
+          }
+        }
+
+        if (usdToQuoteRate > 0) {
+          await Promise.allSettled(
+            missingAssetIds.map(async (missingId) => {
+              const lower = missingId.toLowerCase();
+              const meta =
+                customAssets?.[missingId] ||
+                customAssets?.[lower] ||
+                COMMON_ASSET_ALIASES[lower] ||
+                COMMON_ASSET_ALIASES[missingId];
+              const searchTerm = meta?.symbol || missingId;
+
+              const dsController = new AbortController();
+              const dsTimeout = setTimeout(() => dsController.abort(), 6000);
+              try {
+                const dsRes = await fetch(
+                  `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(searchTerm)}`,
+                  {
+                    method: 'GET',
+                    headers: { Accept: 'application/json' },
+                    credentials: 'omit',
+                    signal: dsController.signal,
+                  }
                 );
+                clearTimeout(dsTimeout);
+                if (!dsRes.ok) return;
+
+                const dsData = await dsRes.json();
+                if (!Array.isArray(dsData.pairs) || dsData.pairs.length === 0) return;
+
+                const network = meta?.network?.toLowerCase();
+                const pair =
+                  dsData.pairs.find(
+                    (p: any) =>
+                      network &&
+                      p.chainId?.toLowerCase() === network &&
+                      (!meta?.symbol || p.baseToken?.symbol?.toUpperCase() === meta.symbol.toUpperCase())
+                  ) ||
+                  dsData.pairs.find(
+                    (p: any) => !meta?.symbol || p.baseToken?.symbol?.toUpperCase() === meta.symbol.toUpperCase()
+                  );
 
                 if (pair?.priceUsd) {
-                  const priceStr = String(pair.priceUsd);
+                  const usdNum = parseFloat(String(pair.priceUsd));
+                  if (!Number.isFinite(usdNum) || usdNum <= 0) return;
+                  const convertedPrice = vsCurrency === 'usd' ? String(pair.priceUsd) : String(usdNum * usdToQuoteRate);
                   const changeStr = pair.priceChange?.h24 ? String(pair.priceChange.h24) : '0';
+                  const ts = Date.now();
                   result[missingId] = {
-                    price: priceStr,
+                    price: convertedPrice,
                     change24h: changeStr,
-                    lastUpdated: Date.now(),
+                    lastUpdated: ts,
                     source: 'live',
                   };
-                  memoryCache.set(missingId, { price: priceStr, change24h: changeStr, timestamp: Date.now() });
+                  memoryCache.set(cacheKey(vsCurrency, missingId), {
+                    price: convertedPrice,
+                    change24h: changeStr,
+                    timestamp: ts,
+                  });
                 }
+              } catch {
+                clearTimeout(dsTimeout);
               }
-            }
-          } catch {
-            // Non-fatal DexScreener fallback
-          }
+            })
+          );
         }
       }
 
       return result;
-    } catch (err) {
+    } catch {
       clearTimeout(timeoutId);
       // Retain existing cache values
       return result;
     } finally {
-      inFlightRequest = null;
+      if (inFlightRequest?.key === requestKey) {
+        inFlightRequest = null;
+      }
     }
   })();
 
-  inFlightRequest = fetchPromise;
+  inFlightRequest = { key: requestKey, promise: fetchPromise };
 
   try {
     const fetched = await fetchPromise;
-    return { prices: fetched, isRateLimited: now < rateLimitUntil };
+    return { prices: fetched, isRateLimited: Date.now() < rateLimitUntil };
   } catch (err) {
-    return { prices: result, isRateLimited: false, error: (err as Error).message };
+    return { prices: result, isRateLimited: Date.now() < rateLimitUntil, error: (err as Error).message };
   }
 }
 
@@ -300,7 +356,7 @@ export async function fetchSingleCoinPrice(
   const lower = coingeckoId.toLowerCase();
   const canonical = COMMON_ASSET_ALIASES[lower]?.coingeckoId || COMMON_ASSET_ALIASES[lower]?.id || lower;
 
-  const cached = memoryCache.get(canonical) || memoryCache.get(lower);
+  const cached = memoryCache.get(cacheKey(vsCurrency, canonical)) || memoryCache.get(cacheKey(vsCurrency, lower));
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return { price: cached.price, change24h: cached.change24h };
   }
@@ -326,8 +382,8 @@ export async function fetchSingleCoinPrice(
         ? coinData[`${vsCurrency}_24h_change`].toFixed(2)
         : '0';
       const now = Date.now();
-      memoryCache.set(canonical, { price: priceStr, change24h: changeStr, timestamp: now });
-      memoryCache.set(lower, { price: priceStr, change24h: changeStr, timestamp: now });
+      memoryCache.set(cacheKey(vsCurrency, canonical), { price: priceStr, change24h: changeStr, timestamp: now });
+      memoryCache.set(cacheKey(vsCurrency, lower), { price: priceStr, change24h: changeStr, timestamp: now });
       return { price: priceStr, change24h: changeStr };
     }
   } catch {

@@ -268,11 +268,29 @@ function formatUnits(rawAmount: bigint, decimals: number): string {
   return `${sign}${integerPart.toString()}.${fracStr}`;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 10_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Bitcoin balance fetcher using public mempool.space REST API
  */
 async function fetchBitcoinBalance(address: string): Promise<string> {
-  const res = await fetch(`https://mempool.space/api/address/${encodeURIComponent(address)}`);
+  const res = await fetchWithTimeout(`https://mempool.space/api/address/${encodeURIComponent(address)}`);
   if (!res.ok) {
     throw new Error(`Bitcoin API error (${res.status}): ${await res.text()}`);
   }
@@ -290,7 +308,7 @@ async function fetchBitcoinBalance(address: string): Promise<string> {
  * Generic EVM native balance fetcher using standard JSON-RPC eth_getBalance
  */
 async function fetchEvmNativeBalance(rpcUrl: string, address: string): Promise<string> {
-  const res = await fetch(rpcUrl, {
+  const res = await fetchWithTimeout(rpcUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -372,13 +390,25 @@ export const BASE_RPC_ENDPOINTS = [
   'https://1rpc.io/base',
 ];
 
+export const ETHEREUM_RPC_ENDPOINTS = [
+  'https://ethereum-rpc.publicnode.com',
+  'https://1rpc.io/eth',
+];
+
+export const SUI_GRAPHQL_ENDPOINT = 'https://graphql.mainnet.sui.io/graphql';
+
+export const SUI_RPC_ENDPOINTS = [
+  'https://sui-rpc.publicnode.com',
+  'https://fullnode.mainnet.sui.io:443',
+];
+
 /**
  * Robust JSON-RPC caller with automatic fallback across multiple Base RPC nodes
  */
 export async function callBaseRpc(payload: any): Promise<any> {
   for (const ep of BASE_RPC_ENDPOINTS) {
     try {
-      const res = await fetch(ep, {
+      const res = await fetchWithTimeout(ep, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -406,7 +436,7 @@ export async function callBaseRpc(payload: any): Promise<any> {
 async function fetchBaseTokens(
   address: string,
   extraContracts: string[] = []
-): Promise<OnChainBalanceResult[]> {
+): Promise<{ results: OnChainBalanceResult[]; scanComplete: boolean }> {
   const cleanAddr = address.toLowerCase().replace(/^0x/, '').padStart(64, '0');
   const dataPayload = `0x70a08231${cleanAddr}`;
 
@@ -437,6 +467,7 @@ async function fetchBaseTokens(
   const results: OnChainBalanceResult[] = [];
   const rawTokenUnits = new Map<string, bigint>();
   const chunkSize = 10; // Base RPC enforces maximum 10 calls in 1 batch
+  let allBatchesSucceeded = true;
 
   for (let i = 0; i < allTokens.length; i += chunkSize) {
     if (i > 0) {
@@ -452,7 +483,10 @@ async function fetchBaseTokens(
 
     try {
       const batchRes = await callBaseRpc(payload);
-      if (!Array.isArray(batchRes)) continue;
+      if (!Array.isArray(batchRes)) {
+        allBatchesSucceeded = false;
+        continue;
+      }
 
       for (const item of batchRes) {
         if (!item.result || item.result === '0x' || item.result === '0x0') continue;
@@ -463,17 +497,15 @@ async function fetchBaseTokens(
             if (token) {
               rawTokenUnits.set(token.id, rawUnits);
               const formatted = formatUnits(rawUnits, token.decimals);
-              if (parseFloat(formatted) > 0) {
-                results.push({
-                  assetId: token.id,
-                  symbol: token.symbol,
-                  name: token.name,
-                  quantity: formatted,
-                  network: 'Base',
-                  coingeckoId: token.coingeckoId,
-                  iconUrl: token.iconUrl,
-                });
-              }
+              results.push({
+                assetId: token.id,
+                symbol: token.symbol,
+                name: token.name,
+                quantity: formatted,
+                network: 'Base',
+                coingeckoId: token.coingeckoId,
+                iconUrl: token.iconUrl,
+              });
             }
           }
         } catch {
@@ -481,10 +513,11 @@ async function fetchBaseTokens(
         }
       }
     } catch {
-      // non-fatal batch failure
+      allBatchesSucceeded = false;
     }
   }
 
+  let stakingScanComplete = true;
   // 2. Query Venice (VVV) & Diem (DIEM) Staking positions and rewards
   try {
     const stakingPayload = [
@@ -497,6 +530,9 @@ async function fetchBaseTokens(
     ];
 
     const stakingRes = await callBaseRpc(stakingPayload);
+    if (!Array.isArray(stakingRes)) {
+      stakingScanComplete = false;
+    }
     const getVal = (id: number): bigint => {
       const item = Array.isArray(stakingRes) ? stakingRes.find((d: any) => d?.id === id) : null;
       if (!item || !item.result || item.result === '0x' || item.result === '0x0') return 0n;
@@ -623,21 +659,22 @@ async function fetchBaseTokens(
       }
     }
   } catch (err) {
+    stakingScanComplete = false;
     console.warn('Failed to query Venice and Diem staking positions', err);
   }
 
-  return results;
+  return { results, scanComplete: allBatchesSucceeded && stakingScanComplete };
 }
 
 async function fetchCosmosEndpoint(endpoint: string): Promise<any> {
   try {
-    const res = await fetch(`https://cosmos-rest.publicnode.com${endpoint}`);
+    const res = await fetchWithTimeout(`https://cosmos-rest.publicnode.com${endpoint}`);
     if (res.ok) return await res.json();
   } catch {
     // try fallback
   }
   try {
-    const res = await fetch(`https://rest.cosmos.directory/cosmoshub${endpoint}`);
+    const res = await fetchWithTimeout(`https://rest.cosmos.directory/cosmoshub${endpoint}`);
     if (res.ok) return await res.json();
   } catch {
     // non-fatal
@@ -701,8 +738,10 @@ async function fetchCosmosBalance(address: string): Promise<string> {
   if (rewardsData?.total && Array.isArray(rewardsData.total)) {
     for (const tot of rewardsData.total) {
       if (tot.denom === 'uatom' && tot.amount) {
-        const intVal = BigInt(Math.floor(parseFloat(tot.amount)));
-        totalUatom += intVal;
+        const intPart = String(tot.amount).split('.')[0] || '0';
+        if (/^\d+$/.test(intPart)) {
+          totalUatom += BigInt(intPart);
+        }
       }
     }
   }
@@ -711,13 +750,79 @@ async function fetchCosmosBalance(address: string): Promise<string> {
 }
 
 /**
- * Sui Network SUI balance fetcher using public node JSON-RPC.
- * Includes liquid balance (suix_getBalance) and staked SUI (suix_getStakes: principal + estimated rewards).
+ * Sui Network SUI balance fetcher using Sui GraphQL (primary) with JSON-RPC fallback.
+ * Includes liquid balance and staked SUI (StakedSui principal).
  */
 async function fetchSuiBalance(address: string): Promise<string> {
-  const fetchRpc = async (method: string, params: any[]) => {
+  // 1. Primary: Sui GraphQL endpoint
+  try {
+    let totalMist = 0n;
+    let cursor: string | null = null;
+    let hasNextPage = true;
+    let liquidAdded = false;
+
+    const query = `query($addr: SuiAddress!, $cursor: String) {
+      address(address: $addr) {
+        balance(coinType: "0x2::sui::SUI") { totalBalance }
+        objects(filter: { type: "0x3::staking_pool::StakedSui" }, first: 50, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            contents { json }
+          }
+        }
+      }
+    }`;
+
+    while (hasNextPage) {
+      const res = await fetchWithTimeout(SUI_GRAPHQL_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables: { addr: address, cursor } }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Sui GraphQL error (${res.status})`);
+      }
+
+      const payload = await res.json();
+      if (payload.errors?.length || !payload.data) {
+        throw new Error(payload.errors?.[0]?.message || 'Sui GraphQL query failed');
+      }
+
+      const addrData = payload.data.address;
+      if (!addrData) {
+        return '0';
+      }
+
+      if (!liquidAdded && addrData.balance?.totalBalance) {
+        totalMist += BigInt(addrData.balance.totalBalance);
+        liquidAdded = true;
+      }
+
+      const nodes = addrData.objects?.nodes;
+      if (Array.isArray(nodes)) {
+        for (const node of nodes) {
+          const principal = node?.contents?.json?.principal;
+          if (principal) {
+            totalMist += BigInt(principal);
+          }
+        }
+      }
+
+      const pageInfo = addrData.objects?.pageInfo;
+      hasNextPage = Boolean(pageInfo?.hasNextPage && pageInfo?.endCursor);
+      cursor = pageInfo?.endCursor || null;
+    }
+
+    return formatUnits(totalMist, 9);
+  } catch {
+    // Fallback to legacy JSON-RPC endpoints if GraphQL fails
+  }
+
+  // 2. Fallback: JSON-RPC
+  const fetchRpc = async (endpoint: string, method: string, params: any[]) => {
     try {
-      const res = await fetch('https://sui-rpc.publicnode.com', {
+      const res = await fetchWithTimeout(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -736,10 +841,20 @@ async function fetchSuiBalance(address: string): Promise<string> {
     }
   };
 
-  const [balanceResult, stakesResult] = await Promise.all([
-    fetchRpc('suix_getBalance', [address, '0x2::sui::SUI']),
-    fetchRpc('suix_getStakes', [address]),
-  ]);
+  let balanceResult: any = null;
+  let stakesResult: any = null;
+
+  for (const endpoint of SUI_RPC_ENDPOINTS) {
+    const [bal, stakes] = await Promise.all([
+      fetchRpc(endpoint, 'suix_getBalance', [address, '0x2::sui::SUI']),
+      fetchRpc(endpoint, 'suix_getStakes', [address]),
+    ]);
+    if (bal !== null || stakes !== null) {
+      balanceResult = bal;
+      stakesResult = stakes;
+      break;
+    }
+  }
 
   if (balanceResult === null && stakesResult === null) {
     throw new Error('Sui RPC node unreachable');
@@ -801,206 +916,23 @@ function decodeCardanoAssetName(hex: string): string {
   }
 }
 
-/**
- * Cardano ADA & Native Tokens fetcher.
- * Uses same-origin serverless proxy /api/cardano-balance (to bypass browser CORS restrictions),
- * and falls back to direct Koios in non-browser / Node environments.
- * Automatically aggregates wallet-wide delegated stake, rewards, and fungible native assets.
- */
-export async function fetchCardanoAccount(address: string): Promise<CardanoAccountResult> {
-  const cleanAddr = address.trim();
+interface RawCardanoAsset {
+  policyId: string;
+  assetNameHex: string;
+  assetName: string;
+  decimals: number;
+  quantity: string;
+}
 
-  // 1. Try same-origin serverless endpoint if running in browser
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch(`/api/cardano-balance?address=${encodeURIComponent(cleanAddr)}`);
-      if (res.ok) {
-        const data = await res.json();
-        const lovelace = BigInt(data.lovelace || data.balance || '0');
-        const adaQuantity = formatUnits(lovelace, 6);
-
-        const assetResults: OnChainBalanceResult[] = [];
-        if (Array.isArray(data.assets)) {
-          for (const item of data.assets) {
-            const rawQty = BigInt(item.quantity || '0');
-            if (rawQty <= 0n) continue;
-            const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
-            const formattedQty = formatUnits(rawQty, decimals);
-
-            const decodedSymbol = item.assetName || decodeCardanoAssetName(item.assetNameHex || '');
-            const cleanSymbol = decodedSymbol.trim().toUpperCase() || 'TOKEN';
-            const aliasKey = decodedSymbol.trim().toLowerCase();
-            const known = COMMON_ASSET_ALIASES[aliasKey] || COMMON_ASSET_ALIASES[item.policyId.toLowerCase()];
-
-            if (known) {
-              assetResults.push({
-                assetId: known.id,
-                symbol: known.symbol,
-                name: known.name,
-                quantity: formattedQty,
-                network: 'Cardano',
-                coingeckoId: known.coingeckoId,
-                iconUrl: known.iconUrl,
-              });
-            } else {
-              const safeSymbolId = cleanSymbol.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-              const assetId = `cardano-${item.policyId.slice(0, 8)}-${safeSymbolId}`;
-              assetResults.push({
-                assetId,
-                symbol: cleanSymbol,
-                name: cleanSymbol,
-                quantity: formattedQty,
-                network: 'Cardano',
-              });
-            }
-          }
-        }
-
-        return { adaQuantity, assets: assetResults };
-      }
-    } catch {
-      // Fallback to direct request
-    }
-  }
-
-  // 2. Direct Koios REST call (works in Node.js / serverless / tests)
-  const isStakeAddr = cleanAddr.startsWith('stake1');
-  let lovelaceStr = '0';
-  const rawAssets: Array<{ policyId: string; assetNameHex: string; assetName: string; decimals: number; quantity: string }> = [];
-
-  if (isStakeAddr) {
-    const [acctRes, assetsRes] = await Promise.all([
-      fetch('https://api.koios.rest/api/v1/account_info', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ _stake_addresses: [cleanAddr] }),
-      }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch('https://api.koios.rest/api/v1/account_assets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ _stake_addresses: [cleanAddr] }),
-      }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    ]);
-
-    const acct = Array.isArray(acctRes) && acctRes.length > 0 ? acctRes[0] : null;
-    lovelaceStr = acct ? (acct.total_balance || acct.controlled_total_stake || '0') : '0';
-
-    if (Array.isArray(assetsRes)) {
-      for (const item of assetsRes) {
-        const qty = String(item.quantity || '0');
-        if (qty === '0') continue;
-        const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
-        if (qty === '1' && decimals === 0) continue; // Skip NFTs
-
-        rawAssets.push({
-          policyId: item.policy_id,
-          assetNameHex: item.asset_name,
-          assetName: decodeCardanoAssetName(item.asset_name),
-          decimals,
-          quantity: qty,
-        });
-      }
-    }
-  } else {
-    const addrRes = await fetch('https://api.koios.rest/api/v1/address_info', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ _addresses: [cleanAddr] }),
-    });
-
-    if (addrRes.ok) {
-      const addrList = await addrRes.json();
-      if (Array.isArray(addrList) && addrList.length > 0) {
-        const addrInfo = addrList[0];
-        const stakeAddress = addrInfo.stake_address;
-        lovelaceStr = addrInfo.balance || '0';
-
-        if (stakeAddress) {
-          const [acctRes, assetsRes] = await Promise.all([
-            fetch('https://api.koios.rest/api/v1/account_info', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ _stake_addresses: [stakeAddress] }),
-            }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-            fetch('https://api.koios.rest/api/v1/account_assets', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ _stake_addresses: [stakeAddress] }),
-            }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          ]);
-
-          const acct = Array.isArray(acctRes) && acctRes.length > 0 ? acctRes[0] : null;
-          if (acct && acct.total_balance) {
-            lovelaceStr = acct.total_balance;
-          }
-
-          if (Array.isArray(assetsRes) && assetsRes.length > 0) {
-            for (const item of assetsRes) {
-              const qty = String(item.quantity || '0');
-              if (qty === '0') continue;
-              const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
-              if (qty === '1' && decimals === 0) continue;
-
-              rawAssets.push({
-                policyId: item.policy_id,
-                assetNameHex: item.asset_name,
-                assetName: decodeCardanoAssetName(item.asset_name),
-                decimals,
-                quantity: qty,
-              });
-            }
-          }
-        }
-
-        if (rawAssets.length === 0 && Array.isArray(addrInfo.utxo_set)) {
-          const aggMap = new Map<string, { policyId: string; assetNameHex: string; decimals: number; quantity: bigint }>();
-          for (const utxo of addrInfo.utxo_set) {
-            if (!Array.isArray(utxo.asset_list)) continue;
-            for (const item of utxo.asset_list) {
-              const key = `${item.policy_id}:${item.asset_name}`;
-              const current = aggMap.get(key);
-              const itemQty = BigInt(item.quantity || '0');
-              if (current) {
-                current.quantity += itemQty;
-              } else {
-                aggMap.set(key, {
-                  policyId: item.policy_id,
-                  assetNameHex: item.asset_name,
-                  decimals: typeof item.decimals === 'number' ? item.decimals : 0,
-                  quantity: itemQty,
-                });
-              }
-            }
-          }
-
-          for (const item of aggMap.values()) {
-            const qtyStr = item.quantity.toString();
-            if (qtyStr === '0') continue;
-            if (qtyStr === '1' && item.decimals === 0) continue;
-
-            rawAssets.push({
-              policyId: item.policyId,
-              assetNameHex: item.assetNameHex,
-              assetName: decodeCardanoAssetName(item.assetNameHex),
-              decimals: item.decimals,
-              quantity: qtyStr,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  const adaLovelace = BigInt(lovelaceStr || '0');
-  const adaQuantity = formatUnits(adaLovelace, 6);
-
+function mapCardanoAssets(rawAssets: RawCardanoAsset[]): OnChainBalanceResult[] {
   const assetResults: OnChainBalanceResult[] = [];
   for (const item of rawAssets) {
     const rawQty = BigInt(item.quantity || '0');
     if (rawQty <= 0n) continue;
-    const formattedQty = formatUnits(rawQty, item.decimals);
+    const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
+    const formattedQty = formatUnits(rawQty, decimals);
 
-    const decodedSymbol = item.assetName || decodeCardanoAssetName(item.assetNameHex);
+    const decodedSymbol = item.assetName || decodeCardanoAssetName(item.assetNameHex || '');
     const cleanSymbol = decodedSymbol.trim().toUpperCase() || 'TOKEN';
     const aliasKey = decodedSymbol.trim().toLowerCase();
     const known = COMMON_ASSET_ALIASES[aliasKey] || COMMON_ASSET_ALIASES[item.policyId.toLowerCase()];
@@ -1027,24 +959,191 @@ export async function fetchCardanoAccount(address: string): Promise<CardanoAccou
       });
     }
   }
-
-  return { adaQuantity, assets: assetResults };
-}
-
-export async function fetchCardanoBalance(address: string): Promise<string> {
-  const acct = await fetchCardanoAccount(address);
-  return acct.adaQuantity;
+  return assetResults;
 }
 
 /**
- * Main dispatcher: fetches current on-chain balances for a given chain and address
+ * Cardano ADA & Native Tokens fetcher.
+ * Uses same-origin serverless proxy /api/cardano-balance (to bypass browser CORS restrictions),
+ * and falls back to direct Koios in non-browser / Node environments.
+ * Automatically aggregates wallet-wide delegated stake, rewards, and fungible native assets.
  */
-export async function fetchOnChainBalances(
+export async function fetchCardanoAccount(address: string): Promise<CardanoAccountResult> {
+  const cleanAddr = address.trim();
+
+  // 1. Try same-origin serverless endpoint if running in browser
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetchWithTimeout(`/api/cardano-balance?address=${encodeURIComponent(cleanAddr)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const lovelace = BigInt(data.lovelace || data.balance || '0');
+        const adaQuantity = formatUnits(lovelace, 6);
+        const rawAssets: RawCardanoAsset[] = Array.isArray(data.assets) ? data.assets : [];
+        return { adaQuantity, assets: mapCardanoAssets(rawAssets) };
+      }
+    } catch {
+      // Fallback to direct request
+    }
+  }
+
+  // 2. Direct Koios REST call (works in Node.js / serverless / tests)
+  const isStakeAddr = cleanAddr.startsWith('stake1');
+  let lovelaceStr = '0';
+  const rawAssets: RawCardanoAsset[] = [];
+
+  if (isStakeAddr) {
+    const [acctRes, assetsRes] = await Promise.all([
+      fetchWithTimeout('https://api.koios.rest/api/v1/account_info', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _stake_addresses: [cleanAddr] }),
+      }),
+      fetchWithTimeout('https://api.koios.rest/api/v1/account_assets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _stake_addresses: [cleanAddr] }),
+      }),
+    ]);
+
+    if (!acctRes.ok) {
+      throw new Error(`Cardano Koios API error (${acctRes.status})`);
+    }
+
+    const acctList = await acctRes.json();
+    const assetsList = assetsRes.ok ? await assetsRes.json() : [];
+
+    const acct = Array.isArray(acctList) && acctList.length > 0 ? acctList[0] : null;
+    lovelaceStr = acct ? (acct.total_balance || acct.controlled_total_stake || '0') : '0';
+
+    if (Array.isArray(assetsList)) {
+      for (const item of assetsList) {
+        const qty = String(item.quantity || '0');
+        if (qty === '0') continue;
+        const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
+        if (qty === '1' && decimals === 0) continue; // Skip NFTs
+
+        rawAssets.push({
+          policyId: item.policy_id,
+          assetNameHex: item.asset_name,
+          assetName: decodeCardanoAssetName(item.asset_name),
+          decimals,
+          quantity: qty,
+        });
+      }
+    }
+  } else {
+    const addrRes = await fetchWithTimeout('https://api.koios.rest/api/v1/address_info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ _addresses: [cleanAddr] }),
+    });
+
+    if (!addrRes.ok) {
+      throw new Error(`Cardano Koios API error (${addrRes.status})`);
+    }
+
+    const addrList = await addrRes.json();
+    if (Array.isArray(addrList) && addrList.length > 0) {
+      const addrInfo = addrList[0];
+      const stakeAddress = addrInfo.stake_address;
+      lovelaceStr = addrInfo.balance || '0';
+
+      if (stakeAddress) {
+        const [acctRes, assetsRes] = await Promise.all([
+          fetchWithTimeout('https://api.koios.rest/api/v1/account_info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ _stake_addresses: [stakeAddress] }),
+          }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          fetchWithTimeout('https://api.koios.rest/api/v1/account_assets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ _stake_addresses: [stakeAddress] }),
+          }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+        ]);
+
+        const acct = Array.isArray(acctRes) && acctRes.length > 0 ? acctRes[0] : null;
+        if (acct && acct.total_balance) {
+          lovelaceStr = acct.total_balance;
+        }
+
+        if (Array.isArray(assetsRes) && assetsRes.length > 0) {
+          for (const item of assetsRes) {
+            const qty = String(item.quantity || '0');
+            if (qty === '0') continue;
+            const decimals = typeof item.decimals === 'number' ? item.decimals : 0;
+            if (qty === '1' && decimals === 0) continue;
+
+            rawAssets.push({
+              policyId: item.policy_id,
+              assetNameHex: item.asset_name,
+              assetName: decodeCardanoAssetName(item.asset_name),
+              decimals,
+              quantity: qty,
+            });
+          }
+        }
+      }
+
+      if (rawAssets.length === 0 && Array.isArray(addrInfo.utxo_set)) {
+        const aggMap = new Map<string, { policyId: string; assetNameHex: string; decimals: number; quantity: bigint }>();
+        for (const utxo of addrInfo.utxo_set) {
+          if (!Array.isArray(utxo.asset_list)) continue;
+          for (const item of utxo.asset_list) {
+            const key = `${item.policy_id}:${item.asset_name}`;
+            const current = aggMap.get(key);
+            const itemQty = BigInt(item.quantity || '0');
+            if (current) {
+              current.quantity += itemQty;
+            } else {
+              aggMap.set(key, {
+                policyId: item.policy_id,
+                assetNameHex: item.asset_name,
+                decimals: typeof item.decimals === 'number' ? item.decimals : 0,
+                quantity: itemQty,
+              });
+            }
+          }
+        }
+
+        for (const item of aggMap.values()) {
+          const qtyStr = item.quantity.toString();
+          if (qtyStr === '0') continue;
+          if (qtyStr === '1' && item.decimals === 0) continue;
+
+          rawAssets.push({
+            policyId: item.policyId,
+            assetNameHex: item.assetNameHex,
+            assetName: decodeCardanoAssetName(item.assetNameHex),
+            decimals: item.decimals,
+            quantity: qtyStr,
+          });
+        }
+      }
+    }
+  }
+
+  const adaLovelace = BigInt(lovelaceStr || '0');
+  const adaQuantity = formatUnits(adaLovelace, 6);
+  return { adaQuantity, assets: mapCardanoAssets(rawAssets) };
+}
+
+export interface OnChainAccountBalancesResult {
+  balances: OnChainBalanceResult[];
+  tokenScanComplete: boolean;
+}
+
+/**
+ * Fetches current on-chain balances and reports whether token enumeration completed cleanly.
+ */
+export async function fetchOnChainAccountBalances(
   chain: SupportedChain,
   address: string,
   extraContracts: string[] = []
-): Promise<OnChainBalanceResult[]> {
+): Promise<OnChainAccountBalancesResult> {
   const results: OnChainBalanceResult[] = [];
+  let tokenScanComplete = true;
   const cleanAddr = address.trim();
 
   switch (chain) {
@@ -1059,7 +1158,7 @@ export async function fetchOnChainBalances(
     }
 
     case 'base': {
-      let ethQty = '0';
+      let ethQty: string | null = null;
       for (const ep of BASE_RPC_ENDPOINTS) {
         try {
           ethQty = await fetchEvmNativeBalance(ep, cleanAddr);
@@ -1067,6 +1166,9 @@ export async function fetchOnChainBalances(
         } catch {
           // try fallback RPC
         }
+      }
+      if (ethQty === null) {
+        throw new Error('Base RPC nodes unreachable');
       }
       results.push({
         assetId: 'ethereum-base',
@@ -1078,16 +1180,29 @@ export async function fetchOnChainBalances(
 
       // Fetch all Base ERC-20 tokens (30+ popular tokens + any extra contract addresses)
       try {
-        const tokens = await fetchBaseTokens(cleanAddr, extraContracts);
-        results.push(...tokens);
+        const tokenRes = await fetchBaseTokens(cleanAddr, extraContracts);
+        results.push(...tokenRes.results);
+        tokenScanComplete = tokenRes.scanComplete;
       } catch (err) {
+        tokenScanComplete = false;
         console.warn('Failed to fetch Base ERC-20 tokens', err);
       }
       break;
     }
 
     case 'ethereum': {
-      const ethQty = await fetchEvmNativeBalance('https://ethereum-rpc.publicnode.com', cleanAddr);
+      let ethQty: string | null = null;
+      for (const ep of ETHEREUM_RPC_ENDPOINTS) {
+        try {
+          ethQty = await fetchEvmNativeBalance(ep, cleanAddr);
+          break;
+        } catch {
+          // try fallback RPC
+        }
+      }
+      if (ethQty === null) {
+        throw new Error('Ethereum RPC nodes unreachable');
+      }
       results.push({
         assetId: 'ethereum',
         symbol: 'ETH',
@@ -1137,5 +1252,17 @@ export async function fetchOnChainBalances(
     }
   }
 
-  return results;
+  return { balances: results, tokenScanComplete };
+}
+
+/**
+ * Main dispatcher: fetches current on-chain balances for a given chain and address
+ */
+export async function fetchOnChainBalances(
+  chain: SupportedChain,
+  address: string,
+  extraContracts: string[] = []
+): Promise<OnChainBalanceResult[]> {
+  const { balances } = await fetchOnChainAccountBalances(chain, address, extraContracts);
+  return balances;
 }

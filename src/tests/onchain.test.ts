@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   validateAddress,
   getExplorerUrl,
@@ -181,7 +181,41 @@ describe('FIFO Accounting & Account Balances Calculation', () => {
   });
 });
 
-describe('Live RPC Node Connection Test', () => {
+describe('On-Chain RPC Resilience (Mocked)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to secondary Sui RPC when primary node fails', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('sui-rpc.publicnode.com')) {
+        throw new Error('Primary Sui RPC down');
+      }
+      const body = JSON.parse(String(init?.body || '{}'));
+      if (body.method === 'suix_getBalance') {
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { totalBalance: '1500000000' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const balances = await fetchOnChainBalances('sui', '0x8f8ea04f3b751533db8b8da0a40eba1ca8332a92680f058d83b9459d061aaa54');
+    expect(balances).toHaveLength(1);
+    expect(balances[0].symbol).toBe('SUI');
+    expect(balances[0].quantity).toBe('1.5');
+  });
+
+  it('throws when all Ethereum RPC endpoints fail instead of returning 0', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network down')));
+    await expect(
+      fetchOnChainBalances('ethereum', '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')
+    ).rejects.toThrow('Ethereum RPC nodes unreachable');
+  });
+});
+
+const runLiveRpc = process.env.RUN_LIVE_RPC_TESTS === '1';
+
+describe.runIf(runLiveRpc)('Live RPC Node Connection Test', () => {
   it('successfully queries Bitcoin Genesis address via Mempool REST API', async () => {
     // 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa has had at least 50 BTC since 2009
     const balances = await fetchOnChainBalances('bitcoin', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');

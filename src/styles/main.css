@@ -284,6 +284,10 @@ html, body {
   background-color: var(--text-muted);
 }
 
+.status-indicator.error {
+  background-color: var(--color-red-light);
+}
+
 @keyframes pulse {
   0% { opacity: 0.4; }
   50% { opacity: 1; }

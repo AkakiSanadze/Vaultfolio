@@ -33,7 +33,7 @@
 }
 
 .btn-primary:hover {
-  background: #ffffff;
+  opacity: 0.9;
   transform: translateY(-1px);
 }
 

@@ -1,9 +1,18 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'crypto';
 
-const PRIVATE_KEY_PEM = `REDACTED_PRIVATE_KEY`;
+function getPrivateKeyPem(): string | null {
+  const raw = process.env.LICENSE_PRIVATE_KEY_PEM;
+  if (!raw) return null;
+  return raw.replace(/\\n/g, '\n').trim();
+}
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'vaultfolio2026';
+function timingSafeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf-8');
+  const bufB = Buffer.from(b, 'utf-8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function generateRandomLicenseId(): string {
   const bytes = crypto.randomBytes(8).toString('hex').toUpperCase();
@@ -11,26 +20,36 @@ function generateRandomLicenseId(): string {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // Enable CORS
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Secret');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Secret');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
-  const providedSecret =
-    req.headers['x-admin-secret'] ||
-    req.query.secret ||
-    (req.body && req.body.secret);
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method Not Allowed. Use POST.' });
+  }
 
-  if (providedSecret !== ADMIN_SECRET) {
+  const adminSecret = process.env.ADMIN_SECRET;
+  const privateKeyPem = getPrivateKeyPem();
+
+  if (!adminSecret || !privateKeyPem) {
+    return res.status(503).json({
+      error: 'License service is not configured. Set ADMIN_SECRET and LICENSE_PRIVATE_KEY_PEM.',
+    });
+  }
+
+  const headerSecret = req.headers['x-admin-secret'];
+  const providedSecret = Array.isArray(headerSecret) ? headerSecret[0] : headerSecret;
+
+  if (!providedSecret || !timingSafeEquals(providedSecret, adminSecret)) {
     return res.status(401).json({ error: 'Unauthorized: Invalid Admin Secret.' });
   }
 
   try {
-    const plan = (req.body?.plan || req.query?.plan || 'lifetime_pro') as string;
+    const plan = (req.body?.plan || 'lifetime_pro') as string;
     const licenseId = generateRandomLicenseId();
     const issuedAt = new Date().toISOString().split('T')[0];
 
@@ -40,7 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       licenseId,
       plan: plan as 'lifetime_pro',
       issuedAt,
-      keyId: 'vf-key-1',
+      keyId: 'vf-key-2',
     };
 
     // Canonical serialization (alphabetical keys)
@@ -57,7 +76,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const signature = signer
       .sign({
-        key: PRIVATE_KEY_PEM,
+        key: privateKeyPem,
         dsaEncoding: 'ieee-p1363',
       })
       .toString('base64');

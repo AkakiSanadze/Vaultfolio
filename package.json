@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:live": "RUN_LIVE_RPC_TESTS=1 vitest run src/tests/onchain.test.ts",
     "test:watch": "vitest",
     "generate-license": "tsx scripts/generate-license.ts"
   },

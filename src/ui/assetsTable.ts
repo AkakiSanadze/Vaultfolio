@@ -2,9 +2,14 @@ import { PortfolioSummary } from '../core/models';
 import { formatCurrency, formatCrypto, formatPercentage } from '../core/decimal';
 import { getAssetColor } from './chart';
 import { store } from '../state/store';
+import { escapeHtml, sanitizeUrl } from './escape';
 
 // Keep track of expanded mobile asset cards across re-renders
 const expandedAssetIds = new Set<string>();
+
+export function resetAssetsTableState(): void {
+  expandedAssetIds.clear();
+}
 
 export function renderAssetsTable(
   container: HTMLElement,
@@ -61,33 +66,38 @@ export function renderAssetsTable(
       const color = getAssetColor(asset.assetId, idx);
       const isPnLPositive = parseFloat(asset.unrealizedPnL) >= 0;
       const is24hPositive = parseFloat(asset.change24h) >= 0;
+      const safeSymbol = escapeHtml(asset.symbol);
+      const safeName = escapeHtml(asset.name);
+      const safeNetwork = escapeHtml(asset.network);
+      const safeAssetId = escapeHtml(asset.assetId);
+      const safeIconUrl = sanitizeUrl(asset.iconUrl);
 
       return `
-        <tr data-asset-id="${asset.assetId}">
+        <tr data-asset-id="${safeAssetId}">
           <td>
             <div class="table-cell-asset">
               <div class="asset-icon-wrapper">
                 ${
-                  asset.iconUrl
-                    ? `<img src="${asset.iconUrl}" alt="${asset.symbol}" class="asset-icon-img" loading="lazy" />
+                  safeIconUrl
+                    ? `<img src="${safeIconUrl}" alt="${safeSymbol}" class="asset-icon-img" loading="lazy" />
                        <div class="asset-icon-placeholder" style="display: none; background-color: ${color}20; color: ${color}; border-color: ${color}40;">
-                         ${asset.symbol.slice(0, 3)}
+                         ${safeSymbol.slice(0, 3)}
                        </div>`
                     : `<div class="asset-icon-placeholder" style="background-color: ${color}20; color: ${color}; border-color: ${color}40;">
-                         ${asset.symbol.slice(0, 3)}
+                         ${safeSymbol.slice(0, 3)}
                        </div>`
                 }
               </div>
               <div class="asset-names">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <span class="asset-symbol">${asset.symbol}</span>
+                  <span class="asset-symbol">${safeSymbol}</span>
                   ${
-                    asset.network
-                      ? `<span class="badge-network badge-network-${asset.network.toLowerCase()}">${asset.network}</span>`
+                    safeNetwork
+                      ? `<span class="badge-network badge-network-${safeNetwork.toLowerCase()}">${safeNetwork}</span>`
                       : ''
                   }
                 </div>
-                <span class="asset-title">${asset.name}</span>
+                <span class="asset-title">${safeName}</span>
               </div>
             </div>
           </td>
@@ -101,14 +111,14 @@ export function renderAssetsTable(
           </td>
           <td class="table-cell-num">
             <span style="font-weight: 600;">${formatCrypto(asset.totalQuantity, 8, isMasked)}</span>
-            <span style="font-size: 0.72rem; color: var(--text-secondary); margin-left: 4px;">${asset.symbol}</span>
+            <span style="font-size: 0.72rem; color: var(--text-secondary); margin-left: 4px;">${safeSymbol}</span>
           </td>
           <td class="table-cell-num">
             <span style="font-weight: 700; color: var(--text-primary);">${formatCurrency(asset.totalValue, currency, isMasked)}</span>
           </td>
           <td>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="font-size: 0.78rem; font-weight: 600; min-width: 44px;">${formatPercentage(asset.allocationPercentage, isMasked)}</span>
+              <span style="font-size: 0.78rem; font-weight: 600; min-width: 44px;">${formatPercentage(asset.allocationPercentage, isMasked, false)}</span>
               <div style="width: 50px; height: 4px; background: var(--bg-surface-3); border-radius: 99px; overflow: hidden;">
                 <div style="width: ${Math.min(100, parseFloat(asset.allocationPercentage))}%; height: 100%; background: ${color};"></div>
               </div>
@@ -129,10 +139,10 @@ export function renderAssetsTable(
           </td>
           <td style="text-align: right;">
             <div style="display: inline-flex; gap: 6px;">
-              <button class="btn btn-secondary btn-sm btn-action-add" data-asset="${asset.assetId}" title="Add Transaction">
+              <button class="btn btn-secondary btn-sm btn-action-add" data-asset="${safeAssetId}" title="Add Transaction">
                 +
               </button>
-              <button class="btn btn-secondary btn-sm btn-action-price" data-asset="${asset.assetId}" data-price="${asset.currentPrice}" title="Set Manual Price Override">
+              <button class="btn btn-secondary btn-sm btn-action-price" data-asset="${safeAssetId}" data-price="${escapeHtml(asset.currentPrice)}" title="Set Manual Price Override">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M12 20h9"></path>
                   <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -152,34 +162,39 @@ export function renderAssetsTable(
       const isPnLPositive = parseFloat(asset.unrealizedPnL) >= 0;
       const is24hPositive = parseFloat(asset.change24h) >= 0;
       const isExpanded = expandedAssetIds.has(asset.assetId);
+      const safeSymbol = escapeHtml(asset.symbol);
+      const safeName = escapeHtml(asset.name);
+      const safeNetwork = escapeHtml(asset.network);
+      const safeAssetId = escapeHtml(asset.assetId);
+      const safeIconUrl = sanitizeUrl(asset.iconUrl);
 
       return `
-        <div class="mobile-asset-card ${isExpanded ? 'is-expanded' : ''}" data-asset-id="${asset.assetId}">
+        <div class="mobile-asset-card ${isExpanded ? 'is-expanded' : ''}" data-asset-id="${safeAssetId}">
           <div class="mobile-asset-header" role="button" tabindex="0" aria-expanded="${isExpanded}">
             <div class="mobile-asset-left">
               <div class="asset-icon-wrapper mobile-icon">
                 ${
-                  asset.iconUrl
-                    ? `<img src="${asset.iconUrl}" alt="${asset.symbol}" class="asset-icon-img" loading="lazy" />
+                  safeIconUrl
+                    ? `<img src="${safeIconUrl}" alt="${safeSymbol}" class="asset-icon-img" loading="lazy" />
                        <div class="asset-icon-placeholder" style="display: none; background-color: ${color}20; color: ${color}; border-color: ${color}40;">
-                         ${asset.symbol.slice(0, 3)}
+                         ${safeSymbol.slice(0, 3)}
                        </div>`
                     : `<div class="asset-icon-placeholder" style="background-color: ${color}20; color: ${color}; border-color: ${color}40;">
-                         ${asset.symbol.slice(0, 3)}
+                         ${safeSymbol.slice(0, 3)}
                        </div>`
                 }
               </div>
               <div class="mobile-asset-info">
                 <div class="mobile-asset-title-line">
-                  <span class="asset-symbol">${asset.symbol}</span>
+                  <span class="asset-symbol">${safeSymbol}</span>
                   ${
-                    asset.network
-                      ? `<span class="badge-network badge-network-${asset.network.toLowerCase()}">${asset.network}</span>`
+                    safeNetwork
+                      ? `<span class="badge-network badge-network-${safeNetwork.toLowerCase()}">${safeNetwork}</span>`
                       : ''
                   }
                 </div>
                 <div class="mobile-asset-subtitle">
-                  <span class="tabular-nums">${formatCrypto(asset.totalQuantity, 6, isMasked)}</span> ${asset.symbol}
+                  <span class="tabular-nums">${formatCrypto(asset.totalQuantity, 6, isMasked)}</span> ${safeSymbol}
                 </div>
               </div>
             </div>
@@ -209,7 +224,7 @@ export function renderAssetsTable(
               <div class="mobile-asset-meta-grid">
                 <div class="mobile-meta-cell">
                   <span class="mobile-meta-label">Asset Name</span>
-                  <span class="mobile-meta-value">${asset.name}</span>
+                  <span class="mobile-meta-value">${safeName}</span>
                 </div>
                 <div class="mobile-meta-cell">
                   <span class="mobile-meta-label">Avg Buy Price</span>
@@ -225,7 +240,7 @@ export function renderAssetsTable(
                 <div class="mobile-meta-cell">
                   <span class="mobile-meta-label">Allocation</span>
                   <div style="display: flex; align-items: center; gap: 6px;">
-                    <span class="mobile-meta-value tabular-nums">${formatPercentage(asset.allocationPercentage, isMasked)}</span>
+                    <span class="mobile-meta-value tabular-nums">${formatPercentage(asset.allocationPercentage, isMasked, false)}</span>
                     <div style="flex: 1; max-width: 60px; height: 5px; background: var(--bg-surface-3); border-radius: 99px; overflow: hidden;">
                       <div style="width: ${Math.min(100, parseFloat(asset.allocationPercentage))}%; height: 100%; background: ${color}; border-radius: 99px;"></div>
                     </div>
@@ -234,10 +249,10 @@ export function renderAssetsTable(
               </div>
 
               <div class="mobile-asset-actions">
-                <button class="btn btn-secondary btn-sm btn-action-add" data-asset="${asset.assetId}" title="Record Buy/Sell/Transfer">
+                <button class="btn btn-secondary btn-sm btn-action-add" data-asset="${safeAssetId}" title="Record Buy/Sell/Transfer">
                   + Add Transaction
                 </button>
-                <button class="btn btn-secondary btn-sm btn-action-price" data-asset="${asset.assetId}" data-price="${asset.currentPrice}" title="Set Manual Price Override">
+                <button class="btn btn-secondary btn-sm btn-action-price" data-asset="${safeAssetId}" data-price="${escapeHtml(asset.currentPrice)}" title="Set Manual Price Override">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M12 20h9"></path>
                     <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>

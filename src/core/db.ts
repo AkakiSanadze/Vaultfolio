@@ -26,6 +26,13 @@ export async function openVaultDB(): Promise<IDBDatabase> {
 
     request.onsuccess = (event) => {
       dbInstance = (event.target as IDBOpenDBRequest).result;
+      dbInstance.onclose = () => {
+        dbInstance = null;
+      };
+      dbInstance.onversionchange = () => {
+        dbInstance?.close();
+        dbInstance = null;
+      };
       resolve(dbInstance);
     };
 
@@ -63,13 +70,16 @@ function getLocalMirror<T>(key: string): T | null {
   }
 }
 
-function setLocalMirror(key: string, val: any): void {
+function setLocalMirror(key: string, val: any): boolean {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(key, JSON.stringify(val));
+      return true;
     }
+    return false;
   } catch {
     // Quota exceeded or disabled
+    return false;
   }
 }
 
@@ -146,33 +156,43 @@ export async function saveVaultAtomic(
   record: EncryptedVaultRecord
 ): Promise<void> {
   // Always mirror encrypted ciphertext to localStorage first (zero-knowledge, instantly safe)
-  setLocalMirror(LS_META_KEY, meta);
-  setLocalMirror(LS_RECORD_KEY, record);
+  const metaMirrored = setLocalMirror(LS_META_KEY, meta);
+  const recordMirrored = setLocalMirror(LS_RECORD_KEY, record);
+  const mirrorSucceeded = metaMirrored && recordMirrored;
 
-  const db = await openVaultDB();
+  try {
+    const db = await openVaultDB();
 
-  return new Promise((resolve) => {
-    // Atomic multi-store readwrite transaction
-    const tx = db.transaction([META_STORE, SECURE_STORE], 'readwrite');
-    const metaStore = tx.objectStore(META_STORE);
-    const secureStore = tx.objectStore(SECURE_STORE);
+    await new Promise<void>((resolve, reject) => {
+      // Atomic multi-store readwrite transaction
+      const tx = db.transaction([META_STORE, SECURE_STORE], 'readwrite');
+      const metaStore = tx.objectStore(META_STORE);
+      const secureStore = tx.objectStore(SECURE_STORE);
 
-    metaStore.put(meta);
-    secureStore.put(record);
+      metaStore.put(meta);
+      secureStore.put(record);
 
-    tx.oncomplete = () => {
-      resolve();
-    };
-
-    tx.onerror = () => {
-      // Even if IndexedDB fails, localStorage mirror succeeded
-      resolve();
-    };
-
-    tx.onabort = () => {
-      resolve();
-    };
-  });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => {
+        if (mirrorSucceeded) {
+          resolve();
+        } else {
+          reject(new Error('Failed to persist vault to IndexedDB and localStorage.'));
+        }
+      };
+      tx.onabort = () => {
+        if (mirrorSucceeded) {
+          resolve();
+        } else {
+          reject(new Error('Vault save transaction aborted.'));
+        }
+      };
+    });
+  } catch (err) {
+    if (!mirrorSucceeded) {
+      throw err instanceof Error ? err : new Error('Failed to save vault.');
+    }
+  }
 }
 
 export async function clearVaultDatabase(): Promise<void> {

@@ -240,7 +240,7 @@
 
     <div class="form-group">
       <label class="label" for="admin-secret">Admin Secret Passcode</label>
-      <input type="password" id="admin-secret" class="input" placeholder="Enter admin passcode" value="vaultfolio2026" autocomplete="current-password" required />
+      <input type="password" id="admin-secret" class="input" placeholder="Enter admin passcode" autocomplete="current-password" required />
     </div>
 
     <div class="form-group">
@@ -312,7 +312,7 @@
             'Content-Type': 'application/json',
             'X-Admin-Secret': secret,
           },
-          body: JSON.stringify({ plan, secret }),
+          body: JSON.stringify({ plan }),
         });
 
         const data = await res.json();

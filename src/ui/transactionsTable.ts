@@ -1,9 +1,51 @@
-import { Transaction, Account } from '../core/models';
-import { formatCurrency, formatCrypto } from '../core/decimal';
+import { Transaction, Account, CustomAssetMeta } from '../core/models';
+import { formatCurrency, formatCrypto, mul } from '../core/decimal';
 import { getAssetSymbol, getAssetNetwork } from '../core/portfolio';
+import { escapeHtml } from './escape';
 
 const PAGE_SIZE = 25;
 let currentTxPage = 1;
+
+export function resetTransactionsTableState(): void {
+  currentTxPage = 1;
+}
+
+const TX_BADGE_MAP: Record<Transaction['type'], { cls: string; label: string }> = {
+  buy: { cls: 'tx-badge-buy', label: 'BUY' },
+  sell: { cls: 'tx-badge-sell', label: 'SELL' },
+  transfer: { cls: 'tx-badge-transfer', label: 'TRANSFER' },
+  initial_balance: { cls: 'tx-badge-initial', label: 'INITIAL' },
+};
+
+function formatTxDisplay(
+  tx: Transaction,
+  accountMap: Map<string, string>,
+  customAssets?: Record<string, CustomAssetMeta>
+) {
+  const badge = TX_BADGE_MAP[tx.type] || TX_BADGE_MAP.initial_balance;
+  const dateStr = new Date(tx.occurredAt).toLocaleString(undefined, {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+  const fromAccountName = accountMap.get(tx.accountId) || 'Unknown';
+  const toAccountName = tx.toAccountId ? accountMap.get(tx.toAccountId) || 'Unknown' : null;
+  const accountDesc = toAccountName ? `${fromAccountName} → ${toAccountName}` : fromAccountName;
+  const totalFiat = mul(tx.quantity, tx.unitPrice).toString();
+  const symbol = getAssetSymbol(tx.assetId, customAssets);
+  const network = tx.network || getAssetNetwork(tx.assetId, customAssets);
+
+  return {
+    typeBadgeClass: badge.cls,
+    typeLabel: badge.label,
+    dateStr,
+    accountDesc: escapeHtml(accountDesc),
+    totalFiat,
+    symbol: escapeHtml(symbol),
+    network: escapeHtml(network),
+    notes: escapeHtml(tx.notes),
+    safeId: escapeHtml(tx.id),
+  };
+}
 
 export function renderTransactionsTable(
   container: HTMLElement,
@@ -11,7 +53,8 @@ export function renderTransactionsTable(
   accounts: Account[],
   currency: 'USD' | 'EUR' | 'GBP',
   isMasked: boolean,
-  onDeleteTx: (id: string) => void
+  onDeleteTx: (id: string) => void,
+  customAssets?: Record<string, CustomAssetMeta>
 ): void {
   if (transactions.length === 0) {
     container.innerHTML = `
@@ -37,125 +80,65 @@ export function renderTransactionsTable(
   const endIdx = Math.min(startIdx + PAGE_SIZE, sorted.length);
   const pageItems = sorted.slice(startIdx, endIdx);
 
+  const formattedItems = pageItems.map((tx) => ({
+    tx,
+    d: formatTxDisplay(tx, accountMap, customAssets),
+  }));
+
   // Desktop rows
-  const desktopRows = pageItems
-    .map((tx) => {
-      const typeBadgeClass =
-        tx.type === 'buy'
-          ? 'tx-badge-buy'
-          : tx.type === 'sell'
-          ? 'tx-badge-sell'
-          : tx.type === 'transfer'
-          ? 'tx-badge-transfer'
-          : 'tx-badge-initial';
-
-      const typeLabel =
-        tx.type === 'buy'
-          ? 'BUY'
-          : tx.type === 'sell'
-          ? 'SELL'
-          : tx.type === 'transfer'
-          ? 'TRANSFER'
-          : 'INITIAL';
-
-      const dateStr = new Date(tx.occurredAt).toLocaleString(undefined, {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      });
-
-      const fromAccountName = accountMap.get(tx.accountId) || 'Unknown';
-      const toAccountName = tx.toAccountId ? accountMap.get(tx.toAccountId) || 'Unknown' : null;
-      const accountDesc = toAccountName ? `${fromAccountName} → ${toAccountName}` : fromAccountName;
-
-      const totalFiat = (parseFloat(tx.quantity) * parseFloat(tx.unitPrice)).toString();
-      const symbol = getAssetSymbol(tx.assetId);
-      const network = tx.network || getAssetNetwork(tx.assetId);
-
-      return `
+  const desktopRows = formattedItems
+    .map(({ tx, d }) => `
         <tr>
-          <td style="font-size: 0.78rem; color: var(--text-secondary);">${dateStr}</td>
-          <td><span class="tx-badge ${typeBadgeClass}">${typeLabel}</span></td>
+          <td style="font-size: 0.78rem; color: var(--text-secondary);">${d.dateStr}</td>
+          <td><span class="tx-badge ${d.typeBadgeClass}">${d.typeLabel}</span></td>
           <td class="table-cell-num" style="font-weight: 600;">
             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
-              <span>${formatCrypto(tx.quantity, 8, isMasked)} ${symbol}</span>
+              <span>${formatCrypto(tx.quantity, 8, isMasked)} ${d.symbol}</span>
               ${
-                network
-                  ? `<span class="badge-network badge-network-${network.toLowerCase()}">${network}</span>`
+                d.network
+                  ? `<span class="badge-network badge-network-${d.network.toLowerCase()}">${d.network}</span>`
                   : ''
               }
             </div>
           </td>
           <td class="table-cell-num">${formatCurrency(tx.unitPrice, currency, isMasked)}</td>
           <td class="table-cell-num" style="font-weight: 600; color: var(--text-primary);">
-            ${formatCurrency(totalFiat, currency, isMasked)}
+            ${formatCurrency(d.totalFiat, currency, isMasked)}
           </td>
-          <td style="font-size: 0.78rem;">${accountDesc}</td>
+          <td style="font-size: 0.78rem;">${d.accountDesc}</td>
           <td class="table-cell-num" style="font-size: 0.78rem; color: var(--text-secondary);">
             ${parseFloat(tx.feeAmount) > 0 ? formatCurrency(tx.feeAmount, currency, isMasked) : '—'}
           </td>
-          <td style="font-size: 0.75rem; color: var(--text-muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${tx.notes || ''}">
-            ${tx.notes || '—'}
+          <td style="font-size: 0.75rem; color: var(--text-muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${d.notes}">
+            ${d.notes || '—'}
           </td>
           <td style="text-align: right;">
-            <button class="btn btn-danger btn-sm btn-delete-tx" data-id="${tx.id}" title="Delete transaction">
+            <button class="btn btn-danger btn-sm btn-delete-tx" data-id="${d.safeId}" title="Delete transaction">
               ×
             </button>
           </td>
         </tr>
-      `;
-    })
+      `)
     .join('');
 
   // Mobile cards
-  const mobileCards = pageItems
-    .map((tx) => {
-      const typeBadgeClass =
-        tx.type === 'buy'
-          ? 'tx-badge-buy'
-          : tx.type === 'sell'
-          ? 'tx-badge-sell'
-          : tx.type === 'transfer'
-          ? 'tx-badge-transfer'
-          : 'tx-badge-initial';
-
-      const typeLabel =
-        tx.type === 'buy'
-          ? 'BUY'
-          : tx.type === 'sell'
-          ? 'SELL'
-          : tx.type === 'transfer'
-          ? 'TRANSFER'
-          : 'INITIAL';
-
-      const dateStr = new Date(tx.occurredAt).toLocaleString(undefined, {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      });
-
-      const fromAccountName = accountMap.get(tx.accountId) || 'Unknown';
-      const toAccountName = tx.toAccountId ? accountMap.get(tx.toAccountId) || 'Unknown' : null;
-      const accountDesc = toAccountName ? `${fromAccountName} → ${toAccountName}` : fromAccountName;
-
-      const totalFiat = (parseFloat(tx.quantity) * parseFloat(tx.unitPrice)).toString();
-      const symbol = getAssetSymbol(tx.assetId);
-      const network = tx.network || getAssetNetwork(tx.assetId);
-
-      return `
-        <div class="mobile-tx-card" data-id="${tx.id}">
+  const mobileCards = formattedItems
+    .map(({ tx, d }) => `
+        <div class="mobile-tx-card" data-id="${d.safeId}">
           <div class="mobile-tx-top">
             <div class="mobile-tx-left-meta">
-              <span class="tx-badge ${typeBadgeClass}">${typeLabel}</span>
-              <span class="mobile-tx-date">${dateStr}</span>
+              <span class="tx-badge ${d.typeBadgeClass}">${d.typeLabel}</span>
+              <span class="mobile-tx-date">${d.dateStr}</span>
             </div>
             <div class="mobile-tx-fiat tabular-nums">
-              ${formatCurrency(totalFiat, currency, isMasked)}
+              ${formatCurrency(d.totalFiat, currency, isMasked)}
             </div>
           </div>
 
           <div class="mobile-tx-mid">
             <div class="mobile-tx-crypto">
-              <span class="tabular-nums" style="font-weight: 600;">${formatCrypto(tx.quantity, 6, isMasked)} ${symbol}</span>
-              ${network ? `<span class="badge-network badge-network-${network.toLowerCase()}">${network}</span>` : ''}
+              <span class="tabular-nums" style="font-weight: 600;">${formatCrypto(tx.quantity, 6, isMasked)} ${d.symbol}</span>
+              ${d.network ? `<span class="badge-network badge-network-${d.network.toLowerCase()}">${d.network}</span>` : ''}
             </div>
             <div class="mobile-tx-price tabular-nums">
               @ ${formatCurrency(tx.unitPrice, currency, isMasked)}
@@ -164,17 +147,16 @@ export function renderTransactionsTable(
 
           <div class="mobile-tx-bot">
             <div class="mobile-tx-account-line">
-              <span class="mobile-tx-account-name">${accountDesc}</span>
+              <span class="mobile-tx-account-name">${d.accountDesc}</span>
               ${parseFloat(tx.feeAmount) > 0 ? `<span class="mobile-tx-fee-tag">Fee: ${formatCurrency(tx.feeAmount, currency, isMasked)}</span>` : ''}
-              ${tx.notes ? `<span class="mobile-tx-notes-tag" title="${tx.notes}">${tx.notes}</span>` : ''}
+              ${d.notes ? `<span class="mobile-tx-notes-tag" title="${d.notes}">${d.notes}</span>` : ''}
             </div>
-            <button class="btn btn-danger btn-sm btn-delete-tx" data-id="${tx.id}" title="Delete transaction">
+            <button class="btn btn-danger btn-sm btn-delete-tx" data-id="${d.safeId}" title="Delete transaction">
               ✕
             </button>
           </div>
         </div>
-      `;
-    })
+      `)
     .join('');
 
   const paginationHtml =
@@ -244,14 +226,14 @@ export function renderTransactionsTable(
   container.querySelector('#btn-tx-prev')?.addEventListener('click', () => {
     if (currentTxPage > 1) {
       currentTxPage--;
-      renderTransactionsTable(container, transactions, accounts, currency, isMasked, onDeleteTx);
+      renderTransactionsTable(container, transactions, accounts, currency, isMasked, onDeleteTx, customAssets);
     }
   });
 
   container.querySelector('#btn-tx-next')?.addEventListener('click', () => {
     if (currentTxPage < totalPages) {
       currentTxPage++;
-      renderTransactionsTable(container, transactions, accounts, currency, isMasked, onDeleteTx);
+      renderTransactionsTable(container, transactions, accounts, currency, isMasked, onDeleteTx, customAssets);
     }
   });
 }

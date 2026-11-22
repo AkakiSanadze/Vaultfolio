@@ -14,8 +14,54 @@ describe('Decimal Accounting & FIFO Calculation', () => {
     expect(formatCrypto('10.00000000', 8, true)).toBe('••••••');
 
     expect(formatPercentage('12.345')).toBe('+12.35%');
+    expect(formatPercentage('0')).toBe('0.00%');
+    expect(formatPercentage('45.23', false, false)).toBe('45.23%');
     expect(formatPercentage('-4.567')).toBe('-4.57%');
     expect(formatPercentage('5.0', true)).toBe('••••••');
+  });
+
+  it('computes 24h change value relative to 24h-ago value rather than current value', () => {
+    const mockVault: DecryptedVault = {
+      revision: 1,
+      settings: {
+        currency: 'USD',
+        privacyMode: 'standard',
+        autoLockMinutes: 15,
+        theme: 'dark',
+        hideZeroBalances: true,
+      },
+      accounts: [{ id: 'acc1', name: 'Cold', type: 'cold_storage', createdAt: '2026-01-01' }],
+      transactions: [
+        {
+          id: 'tx1',
+          type: 'buy',
+          accountId: 'acc1',
+          assetId: 'bitcoin',
+          quantity: '1',
+          unitPrice: '5000',
+          quoteCurrency: 'USD',
+          feeAmount: '0',
+          feeAssetId: 'USD',
+          occurredAt: '2026-01-01T10:00:00Z',
+        },
+      ],
+      manualPrices: {},
+      lastSavedAt: '2026-01-01T10:00:00Z',
+    };
+
+    const mockPrices: Record<string, PriceRecord> = {
+      bitcoin: {
+        price: '10000',
+        change24h: '100',
+        lastUpdated: Date.now(),
+        source: 'live',
+      },
+    };
+
+    const summary = calculatePortfolioSummary(mockVault, mockPrices);
+    expect(summary.totalValue).toBe('10000');
+    expect(summary.total24hChangeValue).toBe('5000');
+    expect(summary.total24hChangePercentage).toBe('100');
   });
 
   it('accurately computes FIFO cost basis and unrealized PnL across buys and sells', () => {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com https://api.dexscreener.com https://mempool.space https://mainnet.base.org https://base-rpc.publicnode.com https://1rpc.io https://ethereum-rpc.publicnode.com https://cosmos-rest.publicnode.com https://rest.cosmos.directory https://sui-rpc.publicnode.com https://api.koios.rest ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.coingecko.com https://api.dexscreener.com https://mempool.space https://mainnet.base.org https://base-rpc.publicnode.com https://1rpc.io https://ethereum-rpc.publicnode.com https://cosmos-rest.publicnode.com https://rest.cosmos.directory https://sui-rpc.publicnode.com https://fullnode.mainnet.sui.io https://graphql.mainnet.sui.io https://api.koios.rest ws://localhost:* http://localhost:*; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="description" content="Vaultfolio - Confidential Local-First Crypto Tracker with Zero-Knowledge Client-Side Encryption" />
   <meta name="theme-color" content="#080b0f" />
 
@@ -23,9 +23,6 @@
 
   <!-- Web App Manifest -->
   <link rel="manifest" href="/manifest.webmanifest" />
-
-  <link rel="stylesheet" href="/src/styles/main.css" />
-  <link rel="stylesheet" href="/src/styles/components.css" />
 </head>
 <body>
   <div id="app"></div>
@@ -65,8 +62,10 @@
               <label class="form-label" for="tx-network">Blockchain / Network (Optional)</label>
               <select id="tx-network" class="select-modern">
                 <option value="">Default / Native Network</option>
+                <option value="Bitcoin">Bitcoin</option>
                 <option value="Base">Base (L2)</option>
                 <option value="Ethereum">Ethereum Mainnet</option>
+                <option value="Cardano">Cardano</option>
                 <option value="Solana">Solana</option>
                 <option value="Arbitrum">Arbitrum</option>
                 <option value="Polygon">Polygon</option>
@@ -303,6 +302,11 @@
             <input type="number" id="setting-autolock" min="1" max="120" class="input-text tabular-nums" value="15" />
           </div>
 
+          <label style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-primary); cursor: pointer;">
+            <input type="checkbox" id="setting-hide-zero" style="width: 16px; height: 16px; accent-color: var(--accent);" />
+            <span>Hide zero-balance assets from portfolio holdings</span>
+          </label>
+
           <button type="submit" class="btn btn-primary btn-sm" style="align-self: flex-start;">Save Preferences</button>
         </form>
 
@@ -371,12 +375,12 @@
         </p>
 
         <div style="background: var(--bg-surface-2); padding: 14px; border-radius: var(--radius-md); font-size: 0.8rem; border: 1px solid var(--border-subtle);">
-          <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 6px;">Pro Features Included:</div>
+          <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 6px;">Lifetime Pro Supporter License:</div>
           <ul style="padding-left: 18px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 4px;">
-            <li>Unlimited Accounts & Multi-Portfolio Grouping</li>
-            <li>Cost Basis & FIFO Tax Breakdown</li>
-            <li>Advanced Donut & Historical Asset Allocation</li>
-            <li>Priority Development & Custom Asset Profiles</li>
+            <li>Activates the verified <strong>PRO</strong> badge in your local vault</li>
+            <li>Core encryption, FIFO accounting, on-chain sync &amp; backups remain 100% free</li>
+            <li>Verified locally in your browser via ECDSA P-256 signature</li>
+            <li>Supports ongoing open-source development of Vaultfolio</li>
           </ul>
         </div>
 
@@ -409,7 +413,7 @@
           <input type="hidden" id="manual-price-asset-id" />
           <div class="form-group">
             <label class="form-label" for="manual-price-value">Custom Price (in Fiat)</label>
-            <input type="number" step="any" min="0" id="manual-price-value" class="input-text tabular-nums" placeholder="0.00" required />
+            <input type="number" step="any" min="0" id="manual-price-value" class="input-text tabular-nums" placeholder="0.00" />
             <span class="input-help">Set to 0 or leave empty to restore live market prices.</span>
           </div>
         </div>

@@ -11,7 +11,7 @@ import {
   MIN_PBKDF2_ITERATIONS,
   MAX_PBKDF2_ITERATIONS,
 } from './crypto';
-import { saveVaultAtomic } from './db';
+import { saveVaultAtomic, getVaultMetadata } from './db';
 
 export function createBackupPayload(
   meta: VaultMetadata,
@@ -148,6 +148,8 @@ export async function validateAndPreviewBackup(
 }
 
 export async function restoreBackup(backup: VaultBackupFile): Promise<void> {
+  const existingMeta = await getVaultMetadata().catch(() => null);
+
   const meta: VaultMetadata = {
     id: 'config',
     formatVersion: backup.formatVersion,
@@ -155,6 +157,7 @@ export async function restoreBackup(backup: VaultBackupFile): Promise<void> {
     salt: backup.kdf.salt,
     iterations: backup.kdf.iterations,
     revision: backup.revision,
+    ...(existingMeta?.licenseKey ? { licenseKey: existingMeta.licenseKey } : {}),
     createdAt: backup.exportedAt,
     updatedAt: new Date().toISOString(),
   };

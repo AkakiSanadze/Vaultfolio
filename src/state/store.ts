@@ -32,10 +32,11 @@ import { verifyLicenseKey } from '../core/license';
 import { getDemoAccounts, getDemoTransactions } from '../core/demoData';
 import { applyTheme, getStoredTheme } from '../core/theme';
 import {
-  fetchOnChainBalances,
+  fetchOnChainAccountBalances,
   shortenAddress,
   CHAINS_CONFIG,
   parseAndNormalizeAddress,
+  validateAddress,
 } from '../core/onchain';
 import { getAccountAssetBalance } from '../core/portfolio';
 
@@ -65,6 +66,7 @@ class StateStore {
   private autoLockInterval: number | null = null;
   private lastActivityTimestamp: number = Date.now();
   private priceRefreshInterval: number | null = null;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   private state: AppState = {
     isInitialized: false,
@@ -232,10 +234,17 @@ class StateStore {
 
     await saveVaultAtomic(meta, record);
 
+    this.lastActivityTimestamp = Date.now();
+
     this.state = {
       ...this.state,
       hasVault: true,
       isUnlocked: true,
+      isPro: false,
+      saveError: null,
+      prices: {},
+      priceStatus: 'offline',
+      lastPriceUpdate: null,
       metadata: meta,
       vault: defaultVault,
       autoLockCountdownSec: defaultVault.settings.autoLockMinutes * 60,
@@ -288,6 +297,8 @@ class StateStore {
       const res = await verifyLicenseKey(meta.licenseKey);
       isPro = res.valid;
     }
+
+    this.lastActivityTimestamp = Date.now();
 
     this.state = {
       ...this.state,
@@ -376,64 +387,70 @@ class StateStore {
   }
 
   public async saveCurrentVault(): Promise<void> {
-    if (!this.state.vault || !this.state.metadata || !this.cryptoKey) return;
+    const runSave = async () => {
+      if (!this.state.vault || !this.state.metadata || !this.cryptoKey) return;
 
-    this.state.isSaving = true;
-    this.state.saveError = null;
-    this.notify();
-
-    try {
-      const currentVault = this.state.vault;
-      const currentMeta = this.state.metadata;
-      const nextRevision = currentVault.revision + 1;
-
-      currentVault.revision = nextRevision;
-      currentVault.lastSavedAt = new Date().toISOString();
-
-      const aad = {
-        formatVersion: currentMeta.formatVersion,
-        vaultId: currentMeta.vaultId,
-        revision: nextRevision,
-      };
-
-      const encrypted = await encryptPayload(
-        JSON.stringify(currentVault),
-        this.cryptoKey,
-        aad
-      );
-
-      const nextMeta: VaultMetadata = {
-        ...currentMeta,
-        revision: nextRevision,
-        updatedAt: currentVault.lastSavedAt,
-      };
-
-      const nextRecord: EncryptedVaultRecord = {
-        id: 'portfolio_payload',
-        iv: encrypted.iv,
-        data: encrypted.ciphertext,
-        revision: nextRevision,
-        updatedAt: currentVault.lastSavedAt,
-      };
-
-      await saveVaultAtomic(nextMeta, nextRecord);
-
-      this.state.metadata = nextMeta;
-      this.state.isSaving = false;
+      this.state.isSaving = true;
+      this.state.saveError = null;
       this.notify();
 
-      if (this.broadcastChannel) {
-        this.broadcastChannel.postMessage({
-          type: 'REVISION_UPDATE',
+      try {
+        const currentVault = this.state.vault;
+        const currentMeta = this.state.metadata;
+        const nextRevision = currentVault.revision + 1;
+
+        currentVault.revision = nextRevision;
+        currentVault.lastSavedAt = new Date().toISOString();
+
+        const aad = {
+          formatVersion: currentMeta.formatVersion,
+          vaultId: currentMeta.vaultId,
           revision: nextRevision,
-        });
+        };
+
+        const encrypted = await encryptPayload(
+          JSON.stringify(currentVault),
+          this.cryptoKey,
+          aad
+        );
+
+        const nextMeta: VaultMetadata = {
+          ...currentMeta,
+          revision: nextRevision,
+          updatedAt: currentVault.lastSavedAt,
+        };
+
+        const nextRecord: EncryptedVaultRecord = {
+          id: 'portfolio_payload',
+          iv: encrypted.iv,
+          data: encrypted.ciphertext,
+          revision: nextRevision,
+          updatedAt: currentVault.lastSavedAt,
+        };
+
+        await saveVaultAtomic(nextMeta, nextRecord);
+
+        this.state.metadata = nextMeta;
+        this.state.isSaving = false;
+        this.notify();
+
+        if (this.broadcastChannel) {
+          this.broadcastChannel.postMessage({
+            type: 'REVISION_UPDATE',
+            revision: nextRevision,
+          });
+        }
+      } catch (err) {
+        this.state.isSaving = false;
+        this.state.saveError = (err as Error).message;
+        this.notify();
+        throw err;
       }
-    } catch (err) {
-      this.state.isSaving = false;
-      this.state.saveError = (err as Error).message;
-      this.notify();
-      throw err;
-    }
+    };
+
+    const queued = this.saveQueue.then(runSave, runSave);
+    this.saveQueue = queued.catch(() => {});
+    return queued;
   }
 
   private async reloadVaultFromDb(): Promise<void> {
@@ -532,7 +549,6 @@ class StateStore {
       this.state.vault.customAssets[meta.coingeckoId] = meta;
     }
     await this.saveCurrentVault();
-    this.notify();
   }
 
   public async addTransaction(txData: Omit<Transaction, 'id'>): Promise<void> {
@@ -566,14 +582,24 @@ class StateStore {
 
     let { chain, address, name, type, notes, color } = accountData;
 
-    // Auto-parse address and chain if candidate provided in address, name, or notes
-    const candidate = address || name || notes;
-    if (candidate) {
-      const parsed = parseAndNormalizeAddress(candidate, chain);
+    if (address) {
+      const parsed = parseAndNormalizeAddress(address, chain);
       if (parsed && parsed.address) {
         address = parsed.address;
         if (!chain && parsed.chain) {
           chain = parsed.chain;
+        }
+      }
+    } else {
+      // Only auto-extract from name or notes if it is a genuinely valid blockchain address
+      const candidate = name || notes;
+      if (candidate) {
+        const parsed = parseAndNormalizeAddress(candidate, chain);
+        if (parsed && parsed.address && parsed.chain && validateAddress(parsed.chain, parsed.address)) {
+          address = parsed.address;
+          if (!chain) {
+            chain = parsed.chain;
+          }
         }
       }
     }
@@ -591,7 +617,6 @@ class StateStore {
 
     this.state.vault.accounts.push(newAccount);
     await this.saveCurrentVault();
-    this.notify();
   }
 
   public async updateAccount(accountId: string, data: Partial<Account>): Promise<void> {
@@ -600,13 +625,21 @@ class StateStore {
     const acc = this.state.vault.accounts.find((a) => a.id === accountId);
     if (!acc) return;
 
-    if (data.address || data.name || data.notes) {
-      const candidate = data.address || acc.address || data.name || data.notes;
+    if (data.address) {
+      const parsed = parseAndNormalizeAddress(data.address, data.chain || acc.chain);
+      if (parsed && parsed.address) {
+        data.address = parsed.address;
+        if (!data.chain && parsed.chain) {
+          data.chain = parsed.chain;
+        }
+      }
+    } else if (!acc.address && (data.name || data.notes)) {
+      const candidate = data.name || data.notes;
       if (candidate) {
         const parsed = parseAndNormalizeAddress(candidate, data.chain || acc.chain);
-        if (parsed && parsed.address) {
+        if (parsed && parsed.address && parsed.chain && validateAddress(parsed.chain, parsed.address)) {
           data.address = parsed.address;
-          if (!data.chain && parsed.chain) {
+          if (!data.chain) {
             data.chain = parsed.chain;
           }
         }
@@ -615,7 +648,6 @@ class StateStore {
 
     Object.assign(acc, data);
     await this.saveCurrentVault();
-    this.notify();
   }
 
   public async deleteAccount(accountId: string): Promise<void> {
@@ -630,7 +662,6 @@ class StateStore {
 
     this.state.vault.accounts = this.state.vault.accounts.filter((a) => a.id !== accountId);
     await this.saveCurrentVault();
-    this.notify();
   }
 
   public async syncAccount(
@@ -645,15 +676,15 @@ class StateStore {
       throw new Error('Account not found.');
     }
 
-    // Auto-heal / extract address if it was placed in name or notes
+    // Auto-heal / extract address if a valid address/URL was placed in name or notes
     if (!account.chain || !account.address) {
       const candidate = account.address || account.name || account.notes;
       if (candidate) {
         const parsed = parseAndNormalizeAddress(candidate, account.chain);
-        if (parsed && parsed.address && parsed.chain) {
+        if (parsed && parsed.address && parsed.chain && validateAddress(parsed.chain, parsed.address)) {
           account.address = parsed.address;
           account.chain = parsed.chain;
-          if (account.name === candidate && (candidate.includes('http') || candidate.startsWith('0x') || candidate.startsWith('bc1') || candidate.startsWith('1') || candidate.startsWith('3'))) {
+          if (account.name === candidate && (candidate.includes('http') || parsed.sourceType !== 'raw_address' || candidate.startsWith('0x') || candidate.startsWith('bc1') || candidate.startsWith('1') || candidate.startsWith('3'))) {
             account.name = `${CHAINS_CONFIG[parsed.chain]?.name || 'On-Chain'} Wallet`;
           }
           await this.saveCurrentVault();
@@ -678,7 +709,11 @@ class StateStore {
       }
     }
 
-    const onChainBalances = await fetchOnChainBalances(account.chain, account.address, extraContracts);
+    const { balances: onChainBalances, tokenScanComplete } = await fetchOnChainAccountBalances(
+      account.chain,
+      account.address,
+      extraContracts
+    );
     let changeCount = 0;
 
     for (const item of onChainBalances) {
@@ -748,10 +783,52 @@ class StateStore {
       }
     }
 
+    // Reconcile tokens that were previously synced on this account/chain but now have 0 balance on-chain
+    if (tokenScanComplete) {
+      const returnedAssetIds = new Set(onChainBalances.map((b) => b.assetId.toLowerCase()));
+      const expectedNetwork = account.chain === 'base' ? 'Base' : account.chain === 'cardano' ? 'Cardano' : chainConfig?.name;
+      const candidateAssetIds = new Set<string>();
+
+      for (const tx of this.state.vault.transactions) {
+        if (tx.accountId !== account.id && tx.toAccountId !== account.id) continue;
+        const isChainMatch =
+          (expectedNetwork && tx.network === expectedNetwork) ||
+          Boolean(tx.notes?.startsWith('On-chain auto-sync'));
+        if (isChainMatch && !returnedAssetIds.has(tx.assetId.toLowerCase())) {
+          candidateAssetIds.add(tx.assetId);
+        }
+      }
+
+      for (const missingAssetId of candidateAssetIds) {
+        const currentBal = getAccountAssetBalance(this.state.vault, account.id, missingAssetId);
+        if (currentBal.greaterThan('0.0000000001')) {
+          const quoteCurrency = this.state.vault.settings.currency;
+          const unitPrice =
+            this.state.vault.manualPrices[missingAssetId] ||
+            this.state.prices[missingAssetId]?.price ||
+            '0';
+          this.state.vault.transactions.push({
+            id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            type: 'sell',
+            accountId: account.id,
+            assetId: missingAssetId,
+            network: expectedNetwork || chainConfig?.name,
+            quantity: currentBal.toString(),
+            unitPrice,
+            quoteCurrency,
+            feeAmount: '0',
+            feeAssetId: quoteCurrency,
+            occurredAt: new Date().toISOString(),
+            notes: `On-chain auto-sync adjustment from ${chainConfig?.name || account.chain} (${shortAddr})`,
+          });
+          changeCount++;
+        }
+      }
+    }
+
     account.lastSyncedAt = new Date().toISOString();
     await this.saveCurrentVault();
     this.refreshPrices();
-    this.notify();
 
     return {
       syncedAssets: onChainBalances.length,
@@ -764,17 +841,17 @@ class StateStore {
       throw new Error('Vault is locked.');
     }
 
-    // Auto-heal accounts where address was entered as a URL, or placed in name/notes
+    // Auto-heal accounts where address was entered as a URL, or valid address placed in name/notes
     let healedCount = 0;
     for (const acc of this.state.vault.accounts) {
       const candidate = acc.address || acc.name || acc.notes;
       if (candidate) {
         const parsed = parseAndNormalizeAddress(candidate, acc.chain);
-        if (parsed && parsed.address && parsed.chain) {
+        if (parsed && parsed.address && parsed.chain && validateAddress(parsed.chain, parsed.address)) {
           if (acc.address !== parsed.address || acc.chain !== parsed.chain) {
             acc.address = parsed.address;
             acc.chain = parsed.chain;
-            if (acc.name === candidate && (candidate.includes('http') || candidate.startsWith('0x') || candidate.startsWith('bc1') || candidate.startsWith('1') || candidate.startsWith('3'))) {
+            if (acc.name === candidate && (candidate.includes('http') || parsed.sourceType !== 'raw_address' || candidate.startsWith('0x') || candidate.startsWith('bc1') || candidate.startsWith('1') || candidate.startsWith('3'))) {
               acc.name = `${CHAINS_CONFIG[parsed.chain]?.name || 'On-Chain'} Wallet`;
             }
             healedCount++;
@@ -813,10 +890,22 @@ class StateStore {
   public async updateSettings(settingsData: Partial<UserSettings>): Promise<void> {
     if (!this.state.vault) return;
 
+    const prevCurrency = this.state.vault.settings.currency;
+
     this.state.vault.settings = {
       ...this.state.vault.settings,
       ...settingsData,
     };
+
+    if (settingsData.currency && settingsData.currency !== prevCurrency) {
+      this.state.prices = {};
+      this.state.lastPriceUpdate = null;
+    }
+
+    if (typeof settingsData.autoLockMinutes === 'number') {
+      this.lastActivityTimestamp = Date.now();
+      this.state.autoLockCountdownSec = this.state.vault.settings.autoLockMinutes * 60;
+    }
 
     if (settingsData.theme) {
       applyTheme(settingsData.theme);
@@ -845,7 +934,6 @@ class StateStore {
     this.state.vault.transactions = [...demoTransactions];
 
     await this.saveCurrentVault();
-    this.notify();
     await this.refreshPrices();
   }
 
@@ -856,7 +944,6 @@ class StateStore {
     this.state.vault.manualPrices = {};
 
     await this.saveCurrentVault();
-    this.notify();
     await this.refreshPrices();
   }
 
@@ -869,7 +956,6 @@ class StateStore {
       this.state.vault.manualPrices[assetId] = price;
     }
     await this.saveCurrentVault();
-    this.notify();
   }
 
   public async applyLicense(licenseKey: string): Promise<void> {
@@ -894,6 +980,10 @@ class StateStore {
       throw new Error('Vault is not unlocked.');
     }
 
+    const prevKey = this.cryptoKey;
+    const prevSalt = this.state.metadata.salt;
+    const prevIterations = this.state.metadata.iterations;
+
     const newSalt = generateSalt();
     const newKey = await deriveKeyFromPassword(
       newPassword,
@@ -905,7 +995,14 @@ class StateStore {
     this.state.metadata.salt = bufferToBase64(newSalt);
     this.state.metadata.iterations = DEFAULT_PBKDF2_ITERATIONS;
 
-    await this.saveCurrentVault();
+    try {
+      await this.saveCurrentVault();
+    } catch (err) {
+      this.cryptoKey = prevKey;
+      this.state.metadata.salt = prevSalt;
+      this.state.metadata.iterations = prevIterations;
+      throw err;
+    }
   }
 }
 

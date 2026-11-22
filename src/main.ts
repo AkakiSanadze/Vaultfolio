@@ -8,6 +8,8 @@ import { store, AppState } from './state/store';
 import { renderLockscreen } from './ui/lockscreen';
 import { renderDashboard } from './ui/dashboard';
 import { setupModals } from './ui/modals';
+import { resetAssetsTableState } from './ui/assetsTable';
+import { resetTransactionsTableState } from './ui/transactionsTable';
 
 const app = document.getElementById('app');
 
@@ -30,6 +32,8 @@ store.subscribe((state: AppState) => {
     if (previousUnlockedState !== false || previousHasVaultState !== state.hasVault) {
       previousUnlockedState = false;
       previousHasVaultState = state.hasVault;
+      resetAssetsTableState();
+      resetTransactionsTableState();
       renderLockscreen(app);
     }
   } else {

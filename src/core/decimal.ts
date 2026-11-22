@@ -100,10 +100,11 @@ export function formatCrypto(
 
 export function formatPercentage(
   val: DecimalSource,
-  isMasked: boolean = false
+  isMasked: boolean = false,
+  showSign: boolean = true
 ): string {
   if (isMasked) return MASKED_STRING;
   const dec = toDecimal(val);
-  const sign = dec.isPositive() ? '+' : '';
+  const sign = showSign && dec.greaterThan(0) ? '+' : '';
   return `${sign}${dec.toFixed(2)}%`;
 }

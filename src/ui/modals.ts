@@ -17,6 +17,7 @@ import {
   validateAddress,
   parseAndNormalizeAddress,
 } from '../core/onchain';
+import { escapeHtml, sanitizeUrl } from './escape';
 
 
 export function setupModals(): void {
@@ -142,7 +143,7 @@ function setupAddTransactionModal(): void {
     const cachedPrice = state.prices[coingeckoId]?.price || state.prices[assetId]?.price;
     if (cachedPrice && priceInput) {
       priceInput.value = cachedPrice;
-    } else {
+    } else if (state.vault?.settings.privacyMode !== 'offline') {
       const live = await fetchSingleCoinPrice(coingeckoId, state.vault?.settings.currency || 'USD');
       if (live && priceInput) {
         priceInput.value = live.price;
@@ -181,13 +182,25 @@ function setupAddTransactionModal(): void {
     }
 
     searchDebounceTimer = setTimeout(async () => {
+      if (store.getState().vault?.settings.privacyMode === 'offline') {
+        if (customResultsDiv) {
+          customResultsDiv.innerHTML = `
+            <div style="padding: 10px 12px; font-size: 0.78rem; color: var(--text-secondary); text-align: center;">
+              Offline mode active. Saving with custom ID "<code>${escapeHtml(query)}</code>".
+            </div>
+          `;
+          customResultsDiv.style.display = 'block';
+        }
+        return;
+      }
+
       const results = await searchCoins(query);
       if (!customResultsDiv) return;
 
       if (results.length === 0) {
         customResultsDiv.innerHTML = `
           <div style="padding: 10px 12px; font-size: 0.78rem; color: var(--text-secondary); text-align: center;">
-            No direct matches found. You can still save with ID "<code>${query}</code>".
+            No direct matches found. You can still save with ID "<code>${escapeHtml(query)}</code>".
           </div>
         `;
         customResultsDiv.style.display = 'block';
@@ -196,16 +209,19 @@ function setupAddTransactionModal(): void {
 
       customResultsDiv.innerHTML = results
         .map(
-          (c) => `
-          <div class="asset-search-item" data-id="${c.id}" data-symbol="${c.symbol}" data-name="${c.name}" data-thumb="${c.thumb}">
-            ${c.thumb ? `<img src="${c.thumb}" class="asset-search-thumb" alt="${c.symbol}" />` : ''}
+          (c) => {
+            const safeThumb = sanitizeUrl(c.thumb);
+            return `
+          <div class="asset-search-item" data-id="${escapeHtml(c.id)}" data-symbol="${escapeHtml(c.symbol)}" data-name="${escapeHtml(c.name)}" data-thumb="${escapeHtml(safeThumb)}">
+            ${safeThumb ? `<img src="${safeThumb}" class="asset-search-thumb" alt="${escapeHtml(c.symbol)}" />` : ''}
             <div class="asset-search-info">
-              <span class="asset-search-name">${c.name} (${c.symbol})</span>
-              <span class="asset-search-meta">CoinGecko ID: ${c.id}</span>
+              <span class="asset-search-name">${escapeHtml(c.name)} (${escapeHtml(c.symbol)})</span>
+              <span class="asset-search-meta">CoinGecko ID: ${escapeHtml(c.id)}</span>
             </div>
             ${c.marketCapRank ? `<span class="asset-search-badge">#${c.marketCapRank}</span>` : ''}
           </div>
-        `
+        `;
+          }
         )
         .join('');
       customResultsDiv.style.display = 'block';
@@ -234,12 +250,13 @@ function setupAddTransactionModal(): void {
     customResultsDiv.style.display = 'none';
 
     if (customSelectedDiv) {
+      const safeThumb = sanitizeUrl(thumb);
       customSelectedDiv.innerHTML = `
         <div class="custom-asset-pill">
-          ${thumb ? `<img src="${thumb}" alt="${symbol}" />` : ''}
+          ${safeThumb ? `<img src="${safeThumb}" alt="${escapeHtml(symbol)}" />` : ''}
           <div style="display: flex; flex-direction: column;">
-            <strong style="color: var(--text-primary);">${name} (${symbol})</strong>
-            <span style="font-size: 0.7rem; color: var(--text-muted); font-family: monospace;">CoinGecko ID: ${id}</span>
+            <strong style="color: var(--text-primary);">${escapeHtml(name)} (${escapeHtml(symbol)})</strong>
+            <span style="font-size: 0.7rem; color: var(--text-muted); font-family: monospace;">CoinGecko ID: ${escapeHtml(id)}</span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-custom" style="margin-left: auto; padding: 2px 8px; font-size: 0.72rem;">Change</button>
         </div>
@@ -256,9 +273,11 @@ function setupAddTransactionModal(): void {
 
     // Fetch and autofill current unit price
     const state = store.getState();
-    const live = await fetchSingleCoinPrice(id, state.vault?.settings.currency || 'USD');
-    if (live && priceInput && (!priceInput.value || priceInput.value === '0')) {
-      priceInput.value = live.price;
+    if (state.vault?.settings.privacyMode !== 'offline') {
+      const live = await fetchSingleCoinPrice(id, state.vault?.settings.currency || 'USD');
+      if (live && priceInput && (!priceInput.value || priceInput.value === '0')) {
+        priceInput.value = live.price;
+      }
     }
   });
 
@@ -295,7 +314,7 @@ function setupAddTransactionModal(): void {
           assetId = alias.id;
           await store.setCustomAssetMeta(assetId, alias);
           await store.setCustomAssetMeta(lower, alias);
-        } else {
+        } else if (state.vault.settings.privacyMode !== 'offline') {
           // 2. Try online search to auto-resolve
           const searchRes = await searchCoins(rawText);
           if (searchRes.length > 0) {
@@ -313,6 +332,8 @@ function setupAddTransactionModal(): void {
           } else {
             assetId = lower;
           }
+        } else {
+          assetId = lower;
         }
       }
     }
@@ -325,6 +346,10 @@ function setupAddTransactionModal(): void {
     const network = (document.getElementById('tx-network') as HTMLSelectElement)?.value || undefined;
     const accountId = (document.getElementById('tx-account') as HTMLSelectElement).value;
     const toAccountId = type === 'transfer' ? (document.getElementById('tx-to-account') as HTMLSelectElement).value : undefined;
+    if (type === 'transfer' && toAccountId === accountId) {
+      alert('Source and destination accounts must be different for a transfer.');
+      return;
+    }
     const quantity = (document.getElementById('tx-quantity') as HTMLInputElement).value;
     const unitPrice = (document.getElementById('tx-price') as HTMLInputElement).value || '0';
     const feeAmount = (document.getElementById('tx-fee') as HTMLInputElement).value || '0';
@@ -445,7 +470,8 @@ function setupAccountsModal(): void {
       return;
     }
 
-    const parsed = parseAndNormalizeAddress(val, (chainSelect?.value as SupportedChain) || undefined);
+    const selectedChain = (chainSelect?.value as SupportedChain) || undefined;
+    const parsed = parseAndNormalizeAddress(val, selectedChain);
     if (parsed) {
       if (parsed.sourceType === 'explorer_url' || parsed.sourceType === 'uri_scheme') {
         addressInput.value = parsed.address;
@@ -453,10 +479,17 @@ function setupAccountsModal(): void {
       if (parsed.chain && chainSelect && (!chainSelect.value || parsed.sourceType !== 'raw_address')) {
         chainSelect.value = parsed.chain;
       }
+      const effectiveChain = parsed.chain || selectedChain;
+      const isValid = effectiveChain ? validateAddress(effectiveChain, parsed.address) : false;
       if (feedback) {
-        const chainName = parsed.chain ? CHAINS_CONFIG[parsed.chain]?.name : 'Blockchain';
-        feedback.innerHTML = `✓ Detected <strong>${chainName}</strong> address (${shortenAddress(parsed.address)})`;
-        feedback.style.color = 'var(--color-green-light)';
+        if (isValid && effectiveChain) {
+          const chainName = CHAINS_CONFIG[effectiveChain]?.name || 'Blockchain';
+          feedback.innerHTML = `✓ Detected <strong>${escapeHtml(chainName)}</strong> address (${escapeHtml(shortenAddress(parsed.address))})`;
+          feedback.style.color = 'var(--color-green-light)';
+        } else {
+          feedback.innerHTML = `⚠️ Address format not recognized. Please check network.`;
+          feedback.style.color = 'var(--color-gold)';
+        }
         feedback.style.display = 'block';
       }
     } else if (feedback) {
@@ -466,33 +499,28 @@ function setupAccountsModal(): void {
     }
   });
 
-  // Auto-extract if user accidentally pasted URL/address into Name field
+  // Auto-extract only if user accidentally pasted a valid URL/address into Name field
   nameInput?.addEventListener('input', () => {
     const val = nameInput.value.trim();
+    if (val.length < 15) return;
+    const parsed = parseAndNormalizeAddress(val);
     if (
-      val.includes('mempool.space') ||
-      val.includes('basescan.org') ||
-      val.includes('etherscan.io') ||
-      val.startsWith('bc1') ||
-      val.startsWith('1') ||
-      val.startsWith('3') ||
-      val.startsWith('0x') ||
-      val.startsWith('cosmos1') ||
-      val.startsWith('addr1')
+      parsed &&
+      parsed.chain &&
+      validateAddress(parsed.chain, parsed.address) &&
+      addressInput &&
+      !addressInput.value
     ) {
-      const parsed = parseAndNormalizeAddress(val);
-      if (parsed && addressInput && !addressInput.value) {
-        addressInput.value = parsed.address;
-        if (parsed.chain && chainSelect) {
-          chainSelect.value = parsed.chain;
-        }
-        nameInput.value = `${CHAINS_CONFIG[parsed.chain || 'bitcoin']?.name || 'Crypto'} Wallet`;
-        const feedback = document.getElementById('acc-address-feedback');
-        if (feedback) {
-          feedback.innerHTML = `✓ Address extracted: <strong>${CHAINS_CONFIG[parsed.chain || 'bitcoin']?.name}</strong> (${shortenAddress(parsed.address)})`;
-          feedback.style.color = 'var(--color-green-light)';
-          feedback.style.display = 'block';
-        }
+      addressInput.value = parsed.address;
+      if (chainSelect) {
+        chainSelect.value = parsed.chain;
+      }
+      nameInput.value = `${CHAINS_CONFIG[parsed.chain]?.name || 'Crypto'} Wallet`;
+      const feedback = document.getElementById('acc-address-feedback');
+      if (feedback) {
+        feedback.innerHTML = `✓ Address extracted: <strong>${escapeHtml(CHAINS_CONFIG[parsed.chain]?.name)}</strong> (${escapeHtml(shortenAddress(parsed.address))})`;
+        feedback.style.color = 'var(--color-green-light)';
+        feedback.style.display = 'block';
       }
     }
   });
@@ -543,6 +571,7 @@ function setupAccountsModal(): void {
       submitBtn.textContent = editId ? 'Saving changes...' : 'Adding Account...';
     }
 
+    let savedSuccessfully = false;
     try {
       if (editId) {
         await store.updateAccount(editId, {
@@ -584,6 +613,7 @@ function setupAccountsModal(): void {
         }
       }
 
+      savedSuccessfully = true;
       resetFormState();
       populateAccountsList();
     } catch (err) {
@@ -591,7 +621,9 @@ function setupAccountsModal(): void {
     } finally {
       if (submitBtn) {
         submitBtn.removeAttribute('disabled');
-        submitBtn.textContent = editId ? 'Save Changes & Sync' : 'Add Account';
+        if (!savedSuccessfully) {
+          submitBtn.textContent = editId ? 'Save Changes & Sync' : 'Add Account';
+        }
       }
     }
   });
@@ -705,7 +737,7 @@ export function populateAccountsList(): void {
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
             <div style="min-width: 0;">
               <div style="font-weight: 600; color: var(--text-primary); font-size: 0.9rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span>${acc.name}</span>
+                <span>${escapeHtml(acc.name)}</span>
                 ${
                   chainCfg
                     ? `<span class="badge-network badge-network-${chainCfg.id}">${chainCfg.name}</span>`
@@ -713,7 +745,7 @@ export function populateAccountsList(): void {
                 }
               </div>
               <div style="font-size: 0.72rem; color: var(--text-secondary); text-transform: uppercase; margin-top: 2px;">
-                ${acc.type.replace('_', ' ')}${acc.notes ? ` • ${acc.notes}` : ''}
+                ${escapeHtml(acc.type.replace('_', ' '))}${acc.notes ? ` • ${escapeHtml(acc.notes)}` : ''}
               </div>
             </div>
 
@@ -721,7 +753,7 @@ export function populateAccountsList(): void {
               ${
                 hasOnChain
                   ? `
-                    <button type="button" class="btn btn-secondary btn-sm btn-sync-single-account" data-account-id="${acc.id}" title="Sync on-chain balance now" style="padding: 4px 8px; font-size: 0.72rem;">
+                    <button type="button" class="btn btn-secondary btn-sm btn-sync-single-account" data-account-id="${escapeHtml(acc.id)}" title="Sync on-chain balance now" style="padding: 4px 8px; font-size: 0.72rem;">
                       🔄 Sync
                     </button>
                     <a href="${explorerUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" title="View address on explorer" style="padding: 4px 8px; font-size: 0.72rem; text-decoration: none;">
@@ -730,10 +762,10 @@ export function populateAccountsList(): void {
                   `
                   : ''
               }
-              <button type="button" class="btn btn-secondary btn-sm btn-edit-account" data-account-id="${acc.id}" title="Edit account" style="padding: 4px 8px; font-size: 0.72rem;">
+              <button type="button" class="btn btn-secondary btn-sm btn-edit-account" data-account-id="${escapeHtml(acc.id)}" title="Edit account" style="padding: 4px 8px; font-size: 0.72rem;">
                 ✏️ Edit
               </button>
-              <button type="button" class="btn btn-danger btn-sm btn-delete-account" data-account-id="${acc.id}" title="Delete account" style="padding: 4px 8px; font-size: 0.72rem;">
+              <button type="button" class="btn btn-danger btn-sm btn-delete-account" data-account-id="${escapeHtml(acc.id)}" title="Delete account" style="padding: 4px 8px; font-size: 0.72rem;">
                 ✕
               </button>
             </div>
@@ -743,7 +775,7 @@ export function populateAccountsList(): void {
             hasOnChain
               ? `
                 <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: var(--text-secondary); border-top: 1px solid var(--border-subtle); padding-top: 6px;">
-                  <span style="font-family: monospace; color: var(--accent);">${shortAddr}</span>
+                  <span style="font-family: monospace; color: var(--accent);">${escapeHtml(shortAddr)}</span>
                   <span>${lastSyncedStr || 'Not synced yet'}</span>
                 </div>
               `
@@ -820,7 +852,7 @@ function setupBackupModal(): void {
         previewContainer.innerHTML = `
           <div style="background: var(--bg-surface-2); padding: 14px; border-radius: var(--radius-md); font-size: 0.82rem; border: 1px solid var(--border-medium);">
             <div style="color: var(--color-green-light); font-weight: 600; margin-bottom: 6px;">✓ Decryption & Verification Succeeded</div>
-            <div><strong>Vault ID:</strong> ${preview.vaultId.slice(0, 12)}...</div>
+            <div><strong>Vault ID:</strong> ${escapeHtml(preview.vaultId.slice(0, 12))}...</div>
             <div><strong>Revision:</strong> ${preview.revision}</div>
             <div><strong>Export Date:</strong> ${new Date(preview.exportedAt).toLocaleDateString()}</div>
             <div><strong>Accounts:</strong> ${preview.accountsCount}</div>
@@ -872,11 +904,13 @@ function setupSettingsModal(): void {
     const privacyMode = (document.getElementById('setting-privacy-mode') as HTMLSelectElement).value as any;
     const autoLockMinutes = parseInt((document.getElementById('setting-autolock') as HTMLInputElement).value, 10) || 15;
     const theme = (document.getElementById('setting-theme') as HTMLSelectElement)?.value as any;
+    const hideZeroBalances = (document.getElementById('setting-hide-zero') as HTMLInputElement)?.checked ?? false;
 
     await store.updateSettings({
       currency,
       privacyMode,
       autoLockMinutes,
+      hideZeroBalances,
       ...(theme ? { theme } : {}),
     });
 
@@ -1005,15 +1039,23 @@ export function openManualPriceModal(assetId: string, currentPrice: string): voi
 
 export function openAddTxModal(defaultAssetId?: string): void {
   const dialog = document.getElementById('dialog-add-tx') as HTMLDialogElement;
+  const form = document.getElementById('form-add-tx') as HTMLFormElement | null;
   const state = store.getState();
   if (!dialog || !state.vault) return;
+
+  form?.reset();
+
+  const typeSelect = document.getElementById('tx-type') as HTMLSelectElement | null;
+  const toAccountGroup = document.getElementById('group-to-account') as HTMLElement | null;
+  if (typeSelect) typeSelect.value = 'buy';
+  if (toAccountGroup) toAccountGroup.style.display = 'none';
 
   // Populate accounts dropdown
   const accSelect = document.getElementById('tx-account') as HTMLSelectElement;
   const toAccSelect = document.getElementById('tx-to-account') as HTMLSelectElement;
   if (accSelect && toAccSelect) {
     const accOptions = state.vault.accounts
-      .map((a) => `<option value="${a.id}">${a.name} (${a.type.replace('_', ' ')})</option>`)
+      .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${escapeHtml(a.type.replace('_', ' '))})</option>`)
       .join('');
     accSelect.innerHTML = accOptions;
     toAccSelect.innerHTML = accOptions;
@@ -1023,7 +1065,12 @@ export function openAddTxModal(defaultAssetId?: string): void {
   const assetSelect = document.getElementById('tx-asset') as HTMLSelectElement;
   const customContainer = document.getElementById('custom-asset-container') as HTMLElement;
   const customInput = document.getElementById('tx-custom-asset') as HTMLInputElement;
+  const customSelectedDiv = document.getElementById('custom-asset-selected') as HTMLElement | null;
+  const customResultsDiv = document.getElementById('custom-asset-results') as HTMLElement | null;
   const priceInput = document.getElementById('tx-price') as HTMLInputElement;
+
+  if (customSelectedDiv) customSelectedDiv.style.display = 'none';
+  if (customResultsDiv) customResultsDiv.style.display = 'none';
 
   if (assetSelect) {
     const networkSelect = document.getElementById('tx-network') as HTMLSelectElement | null;

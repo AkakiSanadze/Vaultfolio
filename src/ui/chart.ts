@@ -63,7 +63,10 @@ export class DonutChart {
   private ctx: CanvasRenderingContext2D;
   private segments: ChartSegment[] = [];
   private hoveredIndex: number = -1;
+  private isMasked: boolean = false;
+  private defaultCenterSymbol: string = '—';
   private onHoverCallback?: (segment: ChartSegment | null) => void;
+  private readonly themeChangeHandler: () => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -74,8 +77,15 @@ export class DonutChart {
     if (!context) throw new Error('Could not get 2D canvas context');
     this.ctx = context;
     this.onHoverCallback = onHover;
+    this.themeChangeHandler = () => {
+      this.draw();
+    };
 
     this.initEvents();
+  }
+
+  public destroy(): void {
+    window.removeEventListener('vaultfolio_theme_changed', this.themeChangeHandler);
   }
 
   private initEvents(): void {
@@ -94,9 +104,7 @@ export class DonutChart {
       }
     });
 
-    window.addEventListener('vaultfolio_theme_changed', () => {
-      this.draw();
-    });
+    window.addEventListener('vaultfolio_theme_changed', this.themeChangeHandler);
   }
 
   private checkHover(x: number, y: number): void {
@@ -140,6 +148,8 @@ export class DonutChart {
   public updateData(assets: AssetSummary[], totalValue: string, isMasked = false): void {
     const total = parseFloat(totalValue) || 0;
     this.segments = [];
+    this.isMasked = isMasked;
+    this.defaultCenterSymbol = assets.length > 0 ? assets[0].symbol : '—';
 
     if (total <= 0 || assets.length === 0) {
       this.drawEmpty();
@@ -170,10 +180,10 @@ export class DonutChart {
       });
     });
 
-    this.draw(isMasked);
+    this.draw();
   }
 
-  private draw(isMasked = false): void {
+  private draw(): void {
     const dpr = window.devicePixelRatio || 1;
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
@@ -195,6 +205,9 @@ export class DonutChart {
       return;
     }
 
+    const computed = getComputedStyle(document.documentElement);
+    const strokeColor = computed.getPropertyValue('--bg-surface-1').trim() || '#10141d';
+
     this.segments.forEach((seg, idx) => {
       const isHovered = idx === this.hoveredIndex;
       const outerRadius = isHovered ? baseOuterRadius + 4 : baseOuterRadius;
@@ -208,8 +221,6 @@ export class DonutChart {
       this.ctx.fill();
 
       // Divider stroke between slices (adapts to current theme)
-      const computed = getComputedStyle(document.documentElement);
-      const strokeColor = computed.getPropertyValue('--bg-surface-1').trim() || '#10141d';
       this.ctx.strokeStyle = strokeColor;
       this.ctx.lineWidth = 2;
       this.ctx.stroke();
@@ -222,8 +233,11 @@ export class DonutChart {
     if (centerText && centerSub) {
       if (this.hoveredIndex >= 0 && this.segments[this.hoveredIndex]) {
         const h = this.segments[this.hoveredIndex];
-        centerText.textContent = formatPercentage(h.percentage, isMasked);
+        centerText.textContent = formatPercentage(h.percentage, this.isMasked, false);
         centerSub.textContent = h.symbol;
+      } else {
+        centerText.textContent = this.defaultCenterSymbol;
+        centerSub.textContent = 'Top Asset';
       }
     }
   }
